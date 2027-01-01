@@ -8,12 +8,18 @@ from playwright.sync_api import sync_playwright, expect
 server = ThreadingHTTPServer(('127.0.0.1', 0), partial(SimpleHTTPRequestHandler, directory='assets'))
 Thread(target=server.serve_forever, daemon=True).start()
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path=os.getenv('CHROME') or None)
+    browser = pw.chromium.launch(executable_path=os.getenv('CHROME') or None,args=['--disable-gpu','--disable-dev-shm-usage'])
     page = browser.new_page(viewport={'width': 360, 'height': 740}, has_touch=True, is_mobile=True)
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.add_init_script('''window.Slate={
+      catalog(id,base,key){
+        window.catalogBase=base; catalogAnswer(id,true,JSON.stringify([{id:"qwen-test",free:true},{id:"paid-test",free:false}]));
+      },
+      keepKey(){return true},getKey(){return ''},
       ask(id,provider,key,request){
+        window.apiBase=provider;
+        if(id<0){answer(id,true,'OK');return}
         window.sent=JSON.parse(request);
         answer(id,true,JSON.stringify({message:"Проверка",files:{"src/new.py":"print(21*2)"},command:"python3 src/new.py"}));
       },cancel(){}
@@ -27,8 +33,18 @@ with sync_playwright() as pw:
     page.locator('#body input').last.uncheck()
     button('Готово')
     click('#model')
-    page.locator('#body input').first.fill('mock')
-    page.fill('input[type=password]','secret-canary')
+    page.get_by_label('Провайдер').select_option('Свой сервер')
+    page.get_by_label('Base URL').fill('https://example.test/api/v1/chat/completions')
+    page.fill('input[type=password]','secret-\ncanary')
+    button('Загрузить модели')
+    assert page.evaluate('catalogBase === "https://example.test/api/v1"')
+    page.get_by_label('Только бесплатные по данным API').check()
+    expect(page.get_by_text('paid-test',exact=True)).to_have_count(0)
+    page.get_by_text('qwen-test',exact=True).click()
+    button('Тест запроса')
+    button('Запустить тест')
+    expect(page.locator('.apiResult')).to_contain_text('Модель отвечает: OK')
+    assert page.evaluate('normalizeBase("https://example.test/v1/models") === "https://example.test/v1"')
     button('Сохранить')
     page.fill('#question','Напиши программу')
     click('#send')
@@ -37,6 +53,7 @@ with sync_playwright() as pw:
     assert page.evaluate('!JSON.stringify(localStorage).includes("secret-canary") && !JSON.stringify(sent).includes("secret-canary")')
     assert page.evaluate('!p.files["src/new.py"]')
     assert page.evaluate('Object.keys(JSON.parse(sent.messages[1].content).files).join() === "main.py"')
+    assert page.evaluate('apiBase === "https://example.test/api/v1"')
     button('Принять')
     expect(page.locator('#code')).to_have_value('print(21*2)')
     page.reload()
@@ -98,9 +115,25 @@ with sync_playwright() as pw:
         page.press('#cmd','Enter')
         expect(output).to_contain_text('42\n15\n11',timeout=40000)
         expect(page.locator('#status')).to_have_text('Готов')
+        page.fill('#cmd', 'pkg install python; node --version; git --version')
+        page.press('#cmd','Enter')
+        expect(output).to_contain_text('уже установлен',timeout=20000)
+        expect(output).to_contain_text('git version',timeout=40000)
+        expect(page.locator('#status')).to_have_text('Готов')
+        page.fill('#cmd', 'mkdir -p src; cd src; echo hello > note.txt')
+        page.press('#cmd','Enter')
+        expect(page.locator('#sync')).to_be_enabled(timeout=40000)
+        page.fill('#cmd', 'cat note.txt')
+        page.press('#cmd','Enter')
+        expect(output).to_contain_text('hello',timeout=20000)
+        expect(page.locator('#status')).to_have_text('Готов')
+        page.click('#sync')
+        button('Применить')
+        assert page.evaluate('p.files["src/note.txt"].trim()==="hello"')
+        click('[data-tab=shell]')
         page.fill('#cmd','exit 7')
         page.press('#cmd','Enter')
-        expect(output).to_contain_text('Код выхода · 7',timeout=10000)
+        expect(output).to_contain_text('Код выхода · 7',timeout=190000)
         print('PASS: guest Linux, Python, Unicode, imports, exit codes')
     assert not errors, errors
     browser.close()

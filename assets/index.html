@@ -29,6 +29,7 @@
           <div id="start">
             <div class="art"><canvas width="1350" height="540" aria-hidden="true"></canvas></div>
             <h1>С чего начнём?</h1>
+            <button id="apiState" class="connectState">API не подключён</button>
             <button id="context">
               <i data-icon="file"></i><span id="current"></span><i data-icon="angle"></i>
             </button>
@@ -107,10 +108,18 @@
         <div id="console">
           <div id="welcome">
             <strong>Консоль проекта</strong>
-            <p>Команды работают в Linux без сети. Изменения в копии проекта временные.</p>
+            <p>
+              Linux без сети. Файлы и текущая папка сохраняются в сессии. Чтобы перенести правки в
+              редактор, нажми «Сохранить файлы».
+            </p>
             <div id="tools"></div>
           </div>
           <pre id="output"></pre>
+        </div>
+        <div id="shellActions">
+          <button id="historyCmd"><i data-icon="undo"></i>История</button
+          ><button id="copyOutput"><i data-icon="file"></i>Копировать</button
+          ><button id="sync">Сохранить файлы</button>
         </div>
         <div class="scroll" id="commands"></div>
         <form id="terminal" class="glass row">

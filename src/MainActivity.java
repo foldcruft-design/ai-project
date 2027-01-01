@@ -18,7 +18,8 @@ public final class MainActivity extends Activity {
     private static final String ORIGIN="https://slate.invalid/";
     private WebView ui;
     private JSONObject archive;
-    private volatile HttpsURLConnection connection;
+    private final java.util.concurrent.ConcurrentHashMap<Integer,HttpsURLConnection> calls=new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Set<Integer> canceled=java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private void fitWindow(Window window, ViewGroup container) {
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -88,38 +89,98 @@ public final class MainActivity extends Activity {
     }
     public final class Host {
         @JavascriptInterface public void cancel(){
-            final HttpsURLConnection current=connection;
-            if(current!=null)new Thread(current::disconnect).start();
+            for(Map.Entry<Integer,HttpsURLConnection> call:calls.entrySet()){
+                canceled.add(call.getKey());new Thread(call.getValue()::disconnect).start();
+            }
         }
-        @JavascriptInterface public void ask(int id,String provider,String token,String request){
+        @JavascriptInterface public String getKey(String base){
+            try{return new KeyVault(MainActivity.this).get(ApiEndpoint.base(base));}catch(Exception e){return "";}
+        }
+        @JavascriptInterface public boolean keepKey(String base,String token,boolean keep){
+            try{
+                KeyVault vault=new KeyVault(MainActivity.this);String address=ApiEndpoint.base(base);
+                if(keep)vault.save(address,token);else vault.remove(address);
+                return true;
+            }catch(Exception e){return false;}
+        }
+        @JavascriptInterface public void catalog(int id,String base,String token){
+            requestApi(id,base,token,null);
+        }
+        @JavascriptInterface public void ask(int id,String base,String token,String request){
+            requestApi(id,base,token,request);
+        }
+        private void requestApi(int id,String base,String token,String request){
             new Thread(()->{
                 HttpsURLConnection client=null;
+                boolean catalog=request==null;
                 try {
-                    String endpoint;
-                    switch(provider){
-                        case "OpenAI": endpoint="https://api.openai.com/v1/chat/completions";break;
-                        case "DeepSeek": endpoint="https://api.deepseek.com/chat/completions";break;
-                        case "OpenRouter": endpoint="https://openrouter.ai/api/v1/chat/completions";break;
-                        default:throw new IOException("Неизвестный сервис");
-                    }
+                    String endpoint=ApiEndpoint.base(base)+(catalog?"/models":"/chat/completions");
+                    if(token.length()>4096 || token.matches("(?s).*\\s.*"))throw new IOException("Ключ содержит пробелы");
                     client=(HttpsURLConnection)new URL(endpoint).openConnection();
-                    connection=client;
+                    calls.put(id,client);
                     client.setConnectTimeout(15000);
-                    client.setReadTimeout(100000);
+                    client.setReadTimeout(120000);
                     client.setInstanceFollowRedirects(false);
-                    client.setRequestMethod("POST");
-                    client.setRequestProperty("Content-Type","application/json");
-                    client.setRequestProperty("Authorization","Bearer "+token);
-                    client.setDoOutput(true);
-                    try(OutputStream out=client.getOutputStream()){out.write(request.getBytes("UTF-8"));}
+                    if(!token.isEmpty())client.setRequestProperty("Authorization","Bearer "+token);
+                    client.setRequestProperty("Accept","application/json");
+                    if(!catalog){
+                        client.setRequestMethod("POST");
+                        client.setRequestProperty("Content-Type","application/json; charset=UTF-8");
+                        client.setDoOutput(true);
+                        try(OutputStream out=client.getOutputStream()){out.write(request.getBytes("UTF-8"));}
+                    }
                     int status=client.getResponseCode();
-                    if(status!=200)throw new IOException("HTTP "+status+" · Проверь ключ, модель и лимиты сервиса");
-                    String result=new JSONObject(read(client.getInputStream(),524288)).getJSONArray("choices")
-                        .getJSONObject(0).getJSONObject("message").getString("content");
-                    reply(id,true,result);
-                }catch(Exception e){reply(id,false,e instanceof IOException?String.valueOf(e.getMessage()):"Не удалось прочитать ответ модели");}
-                finally {if(client!=null)client.disconnect();if(connection==client)connection=null;}
+                    if(status!=200)throw new IOException(ApiEndpoint.error(status));
+                    JSONObject result;
+                    try{result=new JSONObject(read(client.getInputStream(),2097152));}
+                    catch(JSONException e){throw new IOException("Сервер вернул не JSON. Проверь Base URL API, а не адрес входа в чат");}
+                    String response;
+                    if(catalog){
+                        JSONArray data=result.optJSONArray("data");
+                        if(data==null)data=result.optJSONArray("models");
+                        if(data==null)throw new IOException("Нет списка моделей в ответе");
+                        JSONArray list=new JSONArray();
+                        for(int i=0;i<Math.min(data.length(),1500);i++){
+                            JSONObject model=data.optJSONObject(i);
+                            String name=model==null?data.optString(i):model.optString("id");
+                            if(name.isEmpty()||name.length()>240||name.matches("(?s).*\\s.*"))continue;
+                            JSONObject price=model==null?null:model.optJSONObject("pricing");
+                            boolean free=price!=null&&price.optDouble("prompt",-1)==0&&price.optDouble("completion",-1)==0;
+                            list.put(new JSONObject().put("id",name).put("free",free||name.endsWith(":free")||name.equals("openrouter/free")));
+                        }
+                        response=list.toString();
+                    }else{
+                        JSONObject message=result.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
+                        Object content=message.opt("content");
+                        if(content instanceof JSONArray){
+                            StringBuilder combined=new StringBuilder();JSONArray parts=(JSONArray)content;
+                            for(int i=0;i<parts.length();i++){JSONObject part=parts.optJSONObject(i);if(part!=null)combined.append(part.optString("text",""));}
+                            response=combined.toString();
+                        }else response=message.optString("content","");
+                        if(response.isEmpty()||"null".equals(response))throw new IOException("Пустой ответ. Выбери модель с текстовым выводом");
+                    }
+                    if(!canceled.contains(id))deliver(id,true,response,catalog);
+                }catch(Exception e){
+                    String detail=e instanceof java.net.SocketTimeoutException?"Сервер не ответил вовремя":
+                        e instanceof java.net.UnknownHostException?"Не найден сервер. Проверь адрес и интернет":
+                        e instanceof javax.net.ssl.SSLException?"Ошибка TLS. Проверь HTTPS и сертификат сервера":
+                        e instanceof IllegalArgumentException?String.valueOf(e.getMessage()):e instanceof IOException&&e.getClass()==IOException.class?String.valueOf(e.getMessage()):"Не удалось соединиться с API";
+                    // Only local diagnostics; never return a raw server error body or URL.
+                    if(!token.isEmpty())detail=detail.replace(token,"[ключ]");
+                    if(!canceled.contains(id))deliver(id,false,detail,catalog);
+                }
+                finally{if(client!=null)client.disconnect();calls.remove(id);canceled.remove(id);}
             }).start();
+        }
+        private void deliver(int id,boolean ok,String text,boolean catalog){
+            if(catalog)ui.post(()->{if(!isDestroyed())ui.evaluateJavascript("catalogAnswer("+id+","+ok+","+JSONObject.quote(text)+")",null);});
+            else reply(id,ok,text);
+        }
+        @JavascriptInterface public void copy(String text){
+            runOnUiThread(()->{
+                android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+                clipboard.setPrimaryClip(ClipData.newPlainText("Slate",text));
+            });
         }
         @JavascriptInterface public void exportZip(String name,String json){
             runOnUiThread(()->{

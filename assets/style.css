@@ -887,3 +887,188 @@ body.typing #terminal {
     min-height: 42px;
   }
 }
+/* Compact command center and connection sheet */
+.connectState {
+  min-height: 29px;
+  font-size: 12px;
+  color: #c7cfcd;
+  padding: 0 10px;
+  margin-bottom: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  gap: 6px;
+}
+.connectState:before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  background: #a2a3a6;
+  border-radius: 50%;
+}
+.connectState.configured:before {
+  background: #83b8a2;
+}
+#start {
+  padding-bottom: 12px;
+}
+#start h1 {
+  margin-bottom: 10px;
+}
+#ideas {
+  margin-top: 16px;
+}
+#shellActions {
+  display: flex;
+  gap: 6px;
+  margin: 0 var(--p);
+  min-height: 34px;
+  flex-shrink: 0;
+}
+#shellActions button {
+  min-width: 0;
+  min-height: 34px;
+  padding: 0 8px;
+  flex: 1;
+  font-size: 11px;
+  color: var(--dim);
+  gap: 5px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+#shellActions button:last-child {
+  flex: 1.55;
+  color: var(--tint);
+}
+#shellActions button i {
+  width: 13px;
+  height: 13px;
+}
+#console {
+  padding: 14px 14px 16px;
+}
+#tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+#tools button {
+  background: #ffffff06;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 51px;
+  gap: 4px;
+  padding: 0 9px;
+  font-size: 12px;
+  justify-content: space-between;
+}
+#tools small {
+  display: none;
+}
+#tools i {
+  width: 14px;
+}
+.apiActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.apiActions button {
+  border: 1px solid var(--line);
+  font-size: 12px;
+  min-height: 45px;
+  padding: 0 5px;
+}
+.apiActions i {
+  width: 16px;
+}
+.apiResult {
+  font-size: 12px;
+  margin: 12px 0;
+  color: #aabfbb;
+  overflow-wrap: anywhere;
+}
+.apiModels {
+  max-height: 300px;
+  overflow: auto;
+}
+.apiModels > input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+}
+.modelList .item {
+  min-width: 0;
+  gap: 8px;
+  font:
+    11px Jet,
+    monospace;
+}
+.modelList .item span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+  flex: 1;
+}
+.modelList .item small {
+  font-size: 10px;
+  color: var(--tint);
+}
+.family {
+  border-block-end: 1px solid var(--line);
+  padding: 10px;
+  color: var(--ink);
+}
+#apiKey,
+#apiModel {
+  font:
+    13px Jet,
+    monospace;
+}
+#body label {
+  margin: 11px 0;
+}
+#body .pick {
+  margin-block: 5px;
+  min-height: 35px;
+  font:
+    12px Manrope,
+    sans-serif;
+}
+#body .item span {
+  max-width: 100%;
+}
+@media (max-height: 710px) {
+  .art {
+    height: 94px;
+  }
+  #ideas {
+    margin-top: 8px;
+  }
+  .connectState {
+    margin-bottom: 6px;
+  }
+}
+@media (max-height: 430px) {
+  .typing #shellActions {
+    display: none;
+  }
+}
+body.warm {
+  --base: #171614;
+  --panel: #201e1a;
+  --tint: #d7c5aa;
+  --dim: #b3ada4;
+}
+body.warm nav,
+body.warm .glass {
+  background: #24221f;
+}
+body.warm .project i:first-child {
+  color: #d7c5aa;
+  background: #322d26;
+}
+body.warm .CodeMirror {
+  color: #e1dad0;
+}

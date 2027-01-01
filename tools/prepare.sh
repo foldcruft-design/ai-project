@@ -11,6 +11,7 @@ while read -r hash file; do
     cm.tgz) url=https://registry.npmjs.org/codemirror/-/codemirror-5.65.18.tgz ;;
     manrope.tgz) url=https://registry.npmjs.org/@fontsource-variable/manrope/-/manrope-6.0.0.tgz ;;
     jetbrains-mono.tgz) url=https://registry.npmjs.org/@fontsource-variable/jetbrains-mono/-/jetbrains-mono-6.0.2.tgz ;;
+    libstdc++-*.apk) url="https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86/${file//+/%2B}" ;;
     *.apk) url="https://dl-cdn.alpinelinux.org/alpine/v3.21/main/x86/$file" ;;
     *) exit 1 ;;
   esac
@@ -31,6 +32,8 @@ while read -r hash file; do
   f="$cache/$file"
   tar --warning=no-unknown-keyword -xzf "$f" -C "$root" --exclude='.*'
 done < tools/sources.sha256
+mkdir -p "$root/usr/bin"
+install -m 755 tools/pkg.sh "$root/usr/bin/pkg"
 python3 tools/initrd.py "$root"
 vendor=assets/vm
 for font in manrope jetbrains-mono; do
