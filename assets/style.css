@@ -1072,3 +1072,31 @@ body.warm .project i:first-child {
 body.warm .CodeMirror {
   color: #e1dad0;
 }
+
+/* Agent workspace, visible task progress, and a truly empty editor. */
+#agentMode { display:flex; align-items:center; gap:7px; color:var(--ink); padding: 1px 5px 9px; font-size:11px; }
+#agentMode span,.agentPulse { width:7px; height:7px; border-radius:50%; flex:none; background:var(--tint); }
+#agentMode small { margin-left:auto; color:var(--dim); font-size:10px; white-space:nowrap; }
+#agentMode strong { font-weight:650; }
+#paper { position:relative; }
+#emptyEditor { position:absolute; inset:0; z-index:4; background:var(--base); padding:28px 22px; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; gap:12px; }
+#emptyEditor[hidden] {display:none;}
+#emptyEditor > i {width:36px;height:36px;color:var(--tint);}
+#emptyEditor > strong {font-size:19px;}
+#emptyEditor p {color:var(--dim);max-width:290px;font-size:13px;line-height:1.55;}
+#emptyEditor button {min-width:190px;padding:0 15px;border:1px solid var(--line);}
+#history .activity {border:1px solid var(--line);border-left:2px solid var(--tint);background:#ffffff04;padding:10px 12px;border-radius:12px;font-size:13px;color:var(--ink);}
+#history .summary {border:1px solid var(--line);background:#ffffff06;padding:14px;border-radius:16px;white-space:pre-wrap;}
+#history .activity details {margin:8px 0 0;}
+#history .activity pre {white-space:pre-wrap;overflow-wrap:anywhere;max-height:210px;overflow:auto;}
+#history .agentLive {border:1px solid var(--line);border-radius:16px;background:#ffffff06;padding:13px;}
+.agentLiveTop {display:flex;align-items:center;gap:8px;margin:0!important;}
+.agentLiveTop strong {flex:1;font-size:13px;overflow-wrap:anywhere;}
+.agentLive small {font-size:11px;color:var(--dim);}
+.agentLive progress {width:100%;height:4px;accent-color:var(--tint);display:block;margin:11px 0;}
+.agentPulse {animation:agent-pulse 1.3s infinite alternate;}
+@keyframes agent-pulse {to {opacity:.3;}}
+.taskConsent {display:flex;flex-direction:column;gap:7px;padding:14px;border:1px solid var(--line);border-radius:16px;background:#ffffff05;font-size:13px;overflow-wrap:anywhere;}
+.taskConsent small,.taskConsent span {color:var(--dim);}
+.taskConsent strong {font-size:15px;}
+@media (max-width:350px) {#agentMode small {font-size:9px;} #agentMode {gap:5px;} }

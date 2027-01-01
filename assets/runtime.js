@@ -95,7 +95,7 @@ function boot() {
         run = currentRun;
       currentRun = null;
       (async () => {
-        const files = run?.manual ? await snapshot(run.folder) : null;
+        const files = run ? await snapshot(run.folder) : null;
         postMessage({ exit: code, files });
       })().catch(() => postMessage({ exit: code, files: null }));
       return;

@@ -21,7 +21,7 @@ with sync_playwright() as pw:
         window.apiBase=provider;
         if(id<0){answer(id,true,'OK');return}
         window.sent=JSON.parse(request);
-        answer(id,true,JSON.stringify({message:"Проверка",files:{"src/new.py":"print(21*2)"},command:"python3 src/new.py"}));
+        answer(id,true,JSON.stringify({message:"Проверка",files:{"src/new.py":"print(21*2)"},command:"",done:true}));
       },cancel(){}
     }''')
     page.goto('http://127.0.0.1:%s/' % server.server_port)
@@ -29,6 +29,7 @@ with sync_playwright() as pw:
     def button(name):
         page.get_by_role('button',name=name,exact=True).click()
     page.set_default_timeout(10000)
+    page.evaluate('db.list[0]=project("Первый проект","Python");switchTo(0)')
     click('#scope')
     page.locator('#body input').last.uncheck()
     button('Готово')
@@ -51,10 +52,11 @@ with sync_playwright() as pw:
     assert page.evaluate('typeof sent') == 'undefined'
     page.locator('#body .white').click()
     assert page.evaluate('!JSON.stringify(localStorage).includes("secret-canary") && !JSON.stringify(sent).includes("secret-canary")')
-    assert page.evaluate('!p.files["src/new.py"]')
+    assert page.evaluate('p.files["src/new.py"] === "print(21*2)"')
     assert page.evaluate('Object.keys(JSON.parse(sent.messages[1].content).files).join() === "main.py"')
     assert page.evaluate('apiBase === "https://example.test/api/v1"')
-    button('Принять')
+    click('[data-tab=editor]')
+    click('#tabs button:last-child')
     expect(page.locator('#code')).to_have_value('print(21*2)')
     page.reload()
     click('[data-tab=editor]')
@@ -100,7 +102,7 @@ with sync_playwright() as pw:
     page.set_viewport_size(dict(width=412,height=840))
     expect(page.locator('nav')).to_be_visible()
     print('PASS: narrow screens, keyboard, tabs, search, undo')
-    print('PASS: approval, files, offline storage, history, validation, projects')
+    print('PASS: auto-save, scope, files, offline storage, history, validation, projects')
     if not os.getenv('FAST'):
         click('#run')
         output=page.locator('#output')

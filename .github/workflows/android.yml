@@ -21,8 +21,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Slate-debug
-          path: build/Slate-0.3.0.apk
+          path: build/Slate-0.4.0.apk
       - run: |
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
           python3 tests/smoke.py
+          python3 tests/agent.py

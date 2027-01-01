@@ -34,13 +34,13 @@
               <i data-icon="file"></i><span id="current"></span><i data-icon="angle"></i>
             </button>
             <div id="ideas">
-              <button data-prompt="Добавь в проект ">
-                <i data-icon="code"></i>Добавить функцию<i data-icon="angle"></i>
+              <button data-prompt="Создай проект с нуля: ">
+                <i data-icon="code"></i>Создать с нуля<i data-icon="angle"></i>
               </button>
               <button data-prompt="Проверь код проекта, найди и исправь ошибки. ">
                 <i data-icon="bug"></i>Найти ошибки<i data-icon="angle"></i>
               </button>
-              <button data-prompt="Напиши тесты для проекта и предложи команду запуска. ">
+              <button data-prompt="Напиши тесты для проекта и запусти их. ">
                 <i data-icon="check"></i>Написать тесты<i data-icon="angle"></i>
               </button>
             </div>
@@ -48,6 +48,7 @@
           <div id="history"></div>
         </div>
         <div id="composer" class="glass">
+          <div id="agentMode"><span></span><strong>Автоагент</strong><small>Файлы · Linux · до 5 запросов</small></div>
           <textarea
             id="question"
             rows="2"
@@ -84,6 +85,7 @@
           ><button id="endFind" aria-label="Закрыть поиск"><i data-icon="x"></i></button>
         </div>
         <div id="paper">
+          <div id="emptyEditor" hidden><i data-icon="folder"></i><strong>Пока нет файлов</strong><p>Опиши приложение агенту. Он создаст структуру и код.</p><button id="emptyAgent" class="white"><i data-icon="slate"></i>Дать задачу</button><button id="emptyFile">Создать файл вручную</button></div>
           <textarea
             id="code"
             wrap="off"
