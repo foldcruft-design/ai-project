@@ -1,6 +1,13 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  search: 'M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0M16 16l6 6',
+  clip: 'M20 11 11 20a6 6 0 0 1-8-9l9-9a4 4 0 0 1 6 6l-9 9a2 2 0 0 1-3-3l8-8',
+  left: 'M20 12H4m7-7-7 7 7 7',
+  right: 'M4 12h16m-7-7 7 7-7 7',
+  back: 'M3 4v7h7M3 11l5-4q12-4 13 10v2',
+  forward: 'M21 4v7h-7m7 0-5-4Q4 3 3 17v2',
+
   folder: 'M2 7V5a1 1 0 0 1 1-1h6l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2Z',
   down: 'm6 9 6 6 6-6',
   angle: 'M6 18 18 6M7 6h11v11',
@@ -36,31 +43,40 @@ function icon(key) {
   return el;
 }
 document.querySelectorAll('i').forEach((el) => el.replaceWith(icon(el.dataset.icon)));
-// Draw a single brushed-metal loop from cross sections of a twisted ribbon.
+// Two bands of fine contour lines, rendered at device-independent resolution.
 function draw() {
   const ctx = document.querySelector('canvas').getContext('2d');
-  ctx.translate(420, 232);
-  ctx.rotate(-0.27);
-  for (let j = 0; j < 2; j++)
-    for (let i = 0; i < 120; i++) {
-      const k = i / 119 - 0.5;
+  for (let band = 0; band < 2; band++) {
+    for (let n = 0; n < 68; n++) {
+      const k = n / 67;
       ctx.beginPath();
-      for (let n = 0; n <= 360; n++) {
-        const a = (n / 360 + j) * Math.PI;
-        const r = 1 + k * 0.59 * Math.cos(3 * a + 0.8);
-        const x = 276 * Math.cos(a) * r + 33 * Math.sin(2 * a);
-        const y = 122 * Math.sin(2 * a) + k * 135 * Math.cos(a + 0.6);
+      for (let x = 0; x <= 1350; x += 3) {
+        const t = x / 1350;
+        const y =
+          band === 0
+            ? 260 + 85 * Math.sin(6 * t + 1.6 * k - 1.6) + 64 * k + 82 * Math.sin(10 * t - 2 * k)
+            : 247 +
+              118 * Math.cos(5.6 * t + 2.2 * k - 0.8) +
+              59 * k -
+              57 * Math.cos(10 * t + 1.1 * k);
         ctx.lineTo(x, y);
       }
-      const g = ctx.createLinearGradient(-300, 0, 290, 0);
-      [65, 175, 44, 236, 107, 48, 214, 99].forEach((v, t) => {
-        const l = Math.round(v * (0.68 + 0.3 * Math.cos(k * 5 + t)) + (i % 3) * 15);
-        g.addColorStop(t / 7, 'rgb(' + l + ',' + (l + 2) + ',' + (l + 5) + ')');
-      });
+      const g = ctx.createLinearGradient(0, 0, 1350, 0);
+      const alpha = 0.25 + 0.65 * Math.pow(1 - k, 2);
+      for (const [x, a] of [
+        [0, 0.01],
+        [0.21, 0.48],
+        [0.5, 0.87],
+        [0.73, 1],
+        [1, 0.01],
+      ]) {
+        g.addColorStop(x, 'rgba(' + (band ? '173,217,201,' : '167,183,187,') + a * alpha + ')');
+      }
       ctx.strokeStyle = g;
-      ctx.lineWidth = 1.35;
+      ctx.lineWidth = 1.6;
       ctx.stroke();
     }
+  }
 }
 draw();
 function node(tag, text, cls) {
@@ -142,8 +158,13 @@ function showTab(name) {
     b.classList.toggle('active', name === b.dataset.tab);
     $(b.dataset.tab).hidden = name !== b.dataset.tab;
   }
-  if (name === 'editor') lines();
-  if (name === 'shell') $('output').scrollTop = $('output').scrollHeight;
+  document.body.dataset.tab = name;
+  if (name === 'editor')
+    requestAnimationFrame(() => {
+      cm.refresh();
+      lines();
+    });
+  if (name === 'shell') $('console').scrollTop = $('console').scrollHeight;
 }
 document.querySelectorAll('[data-tab]').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
 function back() {
@@ -157,3 +178,26 @@ function back() {
   }
   return false;
 }
+
+const viewport = window.visualViewport;
+let maxHeight = innerHeight,
+  lastWidth = innerWidth;
+function resizeView() {
+  if (lastWidth !== innerWidth) {
+    maxHeight = innerHeight;
+    lastWidth = innerWidth;
+  }
+  const height = Math.round(Math.min(innerHeight, viewport?.height || innerHeight));
+  maxHeight = Math.max(maxHeight, innerHeight);
+  const editing = !!document.querySelector(
+    'textarea:focus,input:focus,[contenteditable=true]:focus',
+  );
+  document.body.classList.toggle('typing', editing && (height < maxHeight - 90 || height < 520));
+  document.body.style.height = height + 'px';
+  if (viewport && viewport.offsetTop > 0) window.scrollTo(0, 0);
+}
+window.addEventListener('resize', resizeView);
+viewport?.addEventListener('resize', resizeView);
+for (const event of ['focusin', 'focusout'])
+  document.addEventListener(event, () => requestAnimationFrame(resizeView));
+resizeView();

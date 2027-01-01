@@ -16,11 +16,12 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" && test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+      - run: javac -d /tmp/zipcheck src/ProjectZip.java tests/ZipTest.java && java -cp /tmp/zipcheck dev.foldcruft.slate.ZipTest
       - run: bash build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Slate-debug
-          path: build/Slate-0.1.0.apk
+          path: build/Slate-0.2.0.apk
       - run: |
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium

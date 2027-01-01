@@ -5,17 +5,19 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; font-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
     />
     <title>Slate</title>
+    <link rel="stylesheet" href="vm/codemirror.css" />
     <link rel="stylesheet" href="style.css" />
+    <script defer src="vm/editor.js"></script>
     <script defer src="ui.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
     <header>
       <button id="projects" class="project">
-        <i data-icon="folder"></i><strong id="projectName"></strong><i data-icon="down"></i>
+        <i data-icon="slate"></i><strong id="projectName"></strong><i data-icon="down"></i>
       </button>
       <div class="spacer"></div>
       <button id="addProject" aria-label="Создать проект"><i data-icon="plus"></i></button>
@@ -25,8 +27,11 @@
       <section id="chat">
         <div id="feed">
           <div id="start">
-            <canvas width="840" height="460" aria-hidden="true"></canvas>
-            <h1>Что соберём?</h1>
+            <div class="art"><canvas width="1350" height="540" aria-hidden="true"></canvas></div>
+            <h1>С чего начнём?</h1>
+            <button id="context">
+              <i data-icon="file"></i><span id="current"></span><i data-icon="angle"></i>
+            </button>
             <div id="ideas">
               <button data-prompt="Добавь в проект ">
                 <i data-icon="code"></i>Добавить функцию<i data-icon="angle"></i>
@@ -45,13 +50,13 @@
           <textarea
             id="question"
             rows="2"
-            placeholder="Дай задачу агенту…"
+            placeholder="Опиши задачу…"
             aria-label="Задача"
           ></textarea>
           <div class="row">
+            <button id="scope" aria-label="Файлы для агента"><i data-icon="clip"></i></button>
             <button id="model">
-              <i data-icon="slate"></i><span id="modelName">Подключить ИИ</span
-              ><i data-icon="down"></i>
+              <span id="modelName">Подключить ИИ</span><i data-icon="down"></i>
             </button>
             <div class="spacer"></div>
             <button id="newChat" aria-label="Новый чат"><i data-icon="edit"></i></button>
@@ -64,14 +69,20 @@
       <section id="editor" hidden>
         <div class="bar">
           <button id="chooseFile">
-            <i data-icon="file"></i><span id="fileName"></span><i data-icon="down"></i>
+            <i data-icon="folder"></i><span id="fileName">Файлы</span><i data-icon="down"></i>
           </button>
           <div class="spacer"></div>
+          <button id="find" aria-label="Поиск"><i data-icon="search"></i></button>
           <button id="undo" aria-label="Восстановить версию"><i data-icon="undo"></i></button>
           <button id="run" aria-label="Запуск" class="round white"><i data-icon="play"></i></button>
         </div>
+        <div id="tabs"></div>
+        <div id="finder" class="row" hidden>
+          <input id="needle" autocomplete="off" placeholder="Найти в файле" /><button id="next">
+            Далее</button
+          ><button id="endFind" aria-label="Закрыть поиск"><i data-icon="x"></i></button>
+        </div>
         <div id="paper">
-          <pre id="numbers"></pre>
           <textarea
             id="code"
             wrap="off"
@@ -81,16 +92,26 @@
             aria-label="Код"
           ></textarea>
         </div>
+        <div id="meta" class="row">
+          <span id="language"></span><span class="spacer"></span><span id="position"></span>
+        </div>
         <div class="row" id="keys"></div>
       </section>
       <section id="shell" hidden>
         <div class="bar">
-          <strong>Linux</strong><small id="status">Не запущен</small>
+          <i data-icon="terminal"></i><strong>Linux</strong><small id="status">Не запущен</small>
           <div class="spacer"></div>
           <button id="clear" aria-label="Очистить"><i data-icon="trash"></i></button>
           <button id="stop" aria-label="Выключить Linux"><i data-icon="power"></i></button>
         </div>
-        <pre id="output"></pre>
+        <div id="console">
+          <div id="welcome">
+            <strong>Консоль проекта</strong>
+            <p>Команды работают в Linux без сети. Изменения в копии проекта временные.</p>
+            <div id="tools"></div>
+          </div>
+          <pre id="output"></pre>
+        </div>
         <div class="scroll" id="commands"></div>
         <form id="terminal" class="glass row">
           <span>$</span>

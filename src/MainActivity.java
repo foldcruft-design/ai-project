@@ -20,19 +20,31 @@ public final class MainActivity extends Activity {
     private JSONObject archive;
     private volatile HttpsURLConnection connection;
 
+    private void fitWindow(Window window, ViewGroup container) {
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (Build.VERSION.SDK_INT < 30) return;
+        window.setDecorFitsSystemWindows(false);
+        container.setOnApplyWindowInsetsListener((view,insets)->{
+            android.graphics.Insets bars=insets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            android.graphics.Insets ime=insets.getInsets(WindowInsets.Type.ime());
+            view.setPadding(Math.max(bars.left,ime.left),bars.top,
+                Math.max(bars.right,ime.right),Math.max(bars.bottom,ime.bottom));
+            return WindowInsets.CONSUMED;
+        });
+    }
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         ui=new WebView(this);
         ui.setBackgroundColor(0xff101112);
-        setContentView(ui);
-        if (Build.VERSION.SDK_INT>=35) {
-            ui.setOnApplyWindowInsetsListener((view,insets)->{
-                android.graphics.Insets edges=insets.getInsets(WindowInsets.Type.systemBars()
-                    | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                view.setPadding(edges.left,edges.top,edges.right,edges.bottom);
-                return WindowInsets.CONSUMED;
-            });
-        }
+        // A WebView owns its scrolling surface. Insets belong to the outer layout.
+        FrameLayout root=new FrameLayout(this);
+        root.setBackgroundColor(0xff101214);
+        root.addView(ui,new FrameLayout.LayoutParams(-1,-1));
+        fitWindow(getWindow(),root);
+        setContentView(root);
+        root.post(root::requestApplyInsets);
         WebSettings settings=ui.getSettings();
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -48,7 +60,7 @@ public final class MainActivity extends Activity {
                     if (path.matches("[A-Za-z0-9_./-]+") && !path.contains("..")) try {
                         String type=path.endsWith(".js")?"application/javascript":
                             path.endsWith(".css")?"text/css":path.endsWith(".html")?"text/html":
-                            path.endsWith(".wasm")?"application/wasm":"application/octet-stream";
+                            path.endsWith(".woff2")?"font/woff2":path.endsWith(".wasm")?"application/wasm":"application/octet-stream";
                         return new WebResourceResponse(type,type.startsWith("text") || type.endsWith("javascript")?"UTF-8":null,
                             getAssets().open(path));
                     } catch(IOException ignored) {}
@@ -119,6 +131,10 @@ public final class MainActivity extends Activity {
                 }catch(Exception e){toast("Не удалось открыть выбор папки");}
             });
         }
+        @JavascriptInterface public void importZip(){
+            runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .setType("application/zip").addCategory(Intent.CATEGORY_OPENABLE),3));
+        }
         @JavascriptInterface public void importText(){
             runOnUiThread(()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),2));
@@ -142,6 +158,7 @@ public final class MainActivity extends Activity {
                     @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){return true;}
                 });
                 layout.addView(web,new LinearLayout.LayoutParams(-1,0,1));
+                fitWindow(panel.getWindow(),layout);
                 panel.setContentView(layout);
                 panel.setOnDismissListener(d->{layout.removeView(web);web.destroy();});
                 panel.show();
@@ -170,12 +187,16 @@ public final class MainActivity extends Activity {
                         }
                     }
                     toast("ZIP сохранён");
+                }else if(code==3){
+                    JSONObject project=new JSONObject(ProjectZip.decode(getContentResolver().openInputStream(uri)));
+                    String json=JSONObject.quote(project.toString());
+                    ui.post(()->ui.evaluateJavascript("importProject(JSON.parse("+json+"))",null));
                 }else if(code==2){
                     String source=read(getContentResolver().openInputStream(uri),100000);
                     if(source.indexOf(0)>=0)throw new IOException();
                     ui.post(()->ui.evaluateJavascript("importSource("+JSONObject.quote(source)+")",null));
                 }
-            }catch(Exception e){toast("Ошибка файла. Для импорта нужен текст UTF-8 до 100 КБ");}
+            }catch(Exception e){toast(code==3?"Проверь ZIP. Нужны текстовые файлы UTF-8, до 60 файлов":"Ошибка файла. Для импорта нужен текст UTF-8 до 100 КБ");}
         }).start();
     }
     @Override public void onBackPressed(){
