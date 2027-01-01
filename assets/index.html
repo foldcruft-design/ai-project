@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Slate</title>
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="ui.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header>
+      <button id="projects" class="project">
+        <i data-icon="folder"></i><strong id="projectName"></strong><i data-icon="down"></i>
+      </button>
+      <div class="spacer"></div>
+      <button id="addProject" aria-label="Создать проект"><i data-icon="plus"></i></button>
+      <button id="settings" aria-label="Настройки"><i data-icon="settings"></i></button>
+    </header>
+    <main>
+      <section id="chat">
+        <div id="feed">
+          <div id="start">
+            <canvas width="840" height="460" aria-hidden="true"></canvas>
+            <h1>Что соберём?</h1>
+            <div id="ideas">
+              <button data-prompt="Добавь в проект ">
+                <i data-icon="code"></i>Добавить функцию<i data-icon="angle"></i>
+              </button>
+              <button data-prompt="Проверь код проекта, найди и исправь ошибки. ">
+                <i data-icon="bug"></i>Найти ошибки<i data-icon="angle"></i>
+              </button>
+              <button data-prompt="Напиши тесты для проекта и предложи команду запуска. ">
+                <i data-icon="check"></i>Написать тесты<i data-icon="angle"></i>
+              </button>
+            </div>
+          </div>
+          <div id="history"></div>
+        </div>
+        <div id="composer" class="glass">
+          <textarea
+            id="question"
+            rows="2"
+            placeholder="Дай задачу агенту…"
+            aria-label="Задача"
+          ></textarea>
+          <div class="row">
+            <button id="model">
+              <i data-icon="slate"></i><span id="modelName">Подключить ИИ</span
+              ><i data-icon="down"></i>
+            </button>
+            <div class="spacer"></div>
+            <button id="newChat" aria-label="Новый чат"><i data-icon="edit"></i></button>
+            <button class="round white" id="send" aria-label="Отправить">
+              <i data-icon="up"></i>
+            </button>
+          </div>
+        </div>
+      </section>
+      <section id="editor" hidden>
+        <div class="bar">
+          <button id="chooseFile">
+            <i data-icon="file"></i><span id="fileName"></span><i data-icon="down"></i>
+          </button>
+          <div class="spacer"></div>
+          <button id="undo" aria-label="Восстановить версию"><i data-icon="undo"></i></button>
+          <button id="run" aria-label="Запуск" class="round white"><i data-icon="play"></i></button>
+        </div>
+        <div id="paper">
+          <pre id="numbers"></pre>
+          <textarea
+            id="code"
+            wrap="off"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-label="Код"
+          ></textarea>
+        </div>
+        <div class="row" id="keys"></div>
+      </section>
+      <section id="shell" hidden>
+        <div class="bar">
+          <strong>Linux</strong><small id="status">Не запущен</small>
+          <div class="spacer"></div>
+          <button id="clear" aria-label="Очистить"><i data-icon="trash"></i></button>
+          <button id="stop" aria-label="Выключить Linux"><i data-icon="power"></i></button>
+        </div>
+        <pre id="output"></pre>
+        <div class="scroll" id="commands"></div>
+        <form id="terminal" class="glass row">
+          <span>$</span>
+          <input
+            id="cmd"
+            placeholder="Команда Linux"
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <button class="white round" aria-label="Выполнить"><i data-icon="enter"></i></button>
+        </form>
+      </section>
+    </main>
+    <nav>
+      <button data-tab="chat" class="active"><i data-icon="slate"></i>Агент</button>
+      <button data-tab="editor"><i data-icon="code"></i>Редактор</button>
+      <button data-tab="shell"><i data-icon="terminal"></i>Терминал</button>
+    </nav>
+    <dialog id="sheet">
+      <div class="bar">
+        <h2></h2>
+        <div class="spacer"></div>
+        <button id="close" aria-label="Закрыть"><i data-icon="x"></i></button>
+      </div>
+      <div id="body"></div>
+    </dialog>
+    <div id="notice" hidden></div>
+  </body>
+</html>
