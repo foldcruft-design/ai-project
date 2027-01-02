@@ -2,6 +2,11 @@
 
 Тестовая версия мобильной среды разработки. Интерфейс на русском работает из локальных ресурсов WebView. Нативная часть на Java отвечает за запросы к моделям, выбор документов, ZIP и отдельное окно HTML. Редактор, проекты, история и выполнение команд работают без ключа и ПК.
 
+## Новое в 0.5.2 — расширенный список провайдеров API
+
+- Добавлены пресеты крупных AI-провайдеров и шлюзов с поддержкой OpenAI-совместимого Chat Completions API: **Google Gemini** (`https://generativelanguage.googleapis.com/v1beta/openai`), **Anthropic (Claude)** (`https://api.anthropic.com/v1`), **xAI (Grok)** (`https://api.x.ai/v1`), **Mistral** (`https://api.mistral.ai/v1`), **Groq** (`https://api.groq.com/openai/v1`), **Perplexity** (`https://api.perplexity.ai/orchestrator/v1`), **Together AI** (`https://api.together.ai/v1`), **OpenRouter** (`https://openrouter.ai/api/v1`) и **Apishko** (`https://api.apishko.me/v1`).
+- Снята жёсткая блокировка доменов Google Gemini API и OpenRouter в проверке Base URL (`ApiEndpoint.java` и `assets/app.js`).
+
 ## Новое в 0.4.3 — восстановление после обрыва генерации
 
 - Режим «Авто» начинает с небольших блоков исходников, по одному файлу за шаг. Можно отдельно выбрать 5, 8 или 12 запросов и бюджет ответа 4096, 8192 или 16384 токенов. Сервер может установить меньший предел. При отклонении параметра лимита — ограниченная адаптация формата, в рамках выбранного числа запросов.
@@ -54,7 +59,7 @@
 
 ## Сборка и тестирование
 
-На Linux нужны JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3, GNU tar, curl и zip. Задай ANDROID_HOME и выполни `bash build.sh`. Результат — `build/Slate-0.5.1.apk`. Ключ для отладки генерируется в build/debug.jks. Для повторной установки с сохранением данных используй тот же ключ. Никогда не публикуй файл ключа.
+На Linux нужны JDK 21, Android SDK Platform 35, Build Tools 35.0.0, Python 3, GNU tar, curl и zip. Задай ANDROID_HOME и выполни `bash build.sh`. Результат — `build/Slate-0.5.2.apk`. Ключ для отладки генерируется в build/debug.jks. Для повторной установки с сохранением данных используй тот же ключ. Никогда не публикуй файл ключа.
 
 Проверка локального интерфейса и реального Linux в Chromium после сборки:
 
