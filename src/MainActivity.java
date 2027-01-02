@@ -72,8 +72,8 @@ public final class MainActivity extends Activity {
         ui.addJavascriptInterface(new Host(),"Slate");
         ui.loadUrl(ORIGIN+"index.html");
     }
-    private void reply(int id,boolean ok,String text,int status,String hint) {
-        ui.post(()->{if(!isDestroyed())ui.evaluateJavascript("answer("+id+","+ok+","+JSONObject.quote(text)+","+status+","+JSONObject.quote(hint)+")",null);});
+    private void reply(int id,boolean ok,String text,int status,String hint,JSONObject meta) {
+        ui.post(()->{if(!isDestroyed())ui.evaluateJavascript("answer("+id+","+ok+","+JSONObject.quote(text)+","+status+","+JSONObject.quote(hint)+","+(meta==null?"{}":meta.toString())+")",null);});
     }
     private void toast(String text){runOnUiThread(()->Toast.makeText(this,text,Toast.LENGTH_LONG).show());}
     private static String read(InputStream input,int limit) throws IOException {
@@ -210,6 +210,7 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     String response, responseHint="";
+                    JSONObject meta=new JSONObject();
                     if(catalog){
                         JSONArray data=result.optJSONArray("data");
                         if(data==null)data=result.optJSONArray("models");
@@ -229,9 +230,20 @@ public final class MainActivity extends Activity {
                         JSONObject choice=choices==null?null:choices.optJSONObject(0);
                         if(choice==null)throw new IOException("В ответе API нет choices. Проверь совместимость с Chat Completions");
                         String reason=field(choice,"finish_reason");
-                        if("length".equals(reason)||"max_tokens".equals(reason))responseHint="truncated";
-                        if("content_filter".equals(reason)||"safety".equals(reason))throw new IOException("Сервер остановил ответ из-за ограничения содержимого");
+                        if(reason.isEmpty())reason=field(choice,"stop_reason");
+                        String finish=reason.toLowerCase(Locale.ROOT);
+                        if("length".equals(finish)||"max_tokens".equals(finish)||"max_output_tokens".equals(finish))responseHint="truncated";
+                        if("content_filter".equals(finish)||"safety".equals(finish)||"refusal".equals(finish))throw new IOException("Сервер остановил ответ из-за ограничения содержимого");
                         JSONObject message=choice.optJSONObject("message");
+                        if(message!=null&&!field(message,"refusal").isEmpty())throw new IOException("Модель отказалась отвечать");
+                        JSONObject usage=result.optJSONObject("usage");
+                        if(usage!=null){
+                            long completion=usage.optLong("completion_tokens",usage.optLong("output_tokens",0));
+                            JSONObject details=usage.optJSONObject("completion_tokens_details");
+                            long reasoning=details==null?usage.optLong("reasoning_tokens",0):details.optLong("reasoning_tokens",0);
+                            meta.put("completion",Math.max(0,Math.min(10000000,completion)));
+                            meta.put("reasoning",Math.max(0,Math.min(10000000,reasoning)));
+                        }
                         Object content=message==null?null:message.opt("content");
                         if(content instanceof JSONArray){
                             StringBuilder combined=new StringBuilder();JSONArray parts=(JSONArray)content;
@@ -248,12 +260,12 @@ public final class MainActivity extends Activity {
                         }else if(content instanceof String)response=(String)content;
                         else response=field(choice,"text");
                         if(response.trim().isEmpty()||"null".equals(response.trim())){
-                            if("truncated".equals(responseHint)){deliver(id,true,"",catalog,status,responseHint);return;}
+                            if("truncated".equals(responseHint)){deliver(id,true,"",catalog,status,responseHint,meta);return;}
                             if(message!=null&&!field(message,"refusal").isEmpty())throw new IOException("Модель отказалась отвечать");
                             throw new IOException("API вернул пустой текст. Выбери модель с текстовым выводом");
                         }
                     }
-                    deliver(id,true,response,catalog,status,responseHint);
+                    deliver(id,true,response,catalog,status,responseHint,meta);
                 }catch(Exception e){
                     String detail=e instanceof java.net.SocketTimeoutException?"Сервер не ответил вовремя":
                         e instanceof java.net.UnknownHostException?"Не найден сервер. Проверь адрес и интернет":
@@ -265,9 +277,12 @@ public final class MainActivity extends Activity {
             }).start();
         }
         private void deliver(int id,boolean ok,String text,boolean catalog,int status,String hint){
+            deliver(id,ok,text,catalog,status,hint,null);
+        }
+        private void deliver(int id,boolean ok,String text,boolean catalog,int status,String hint,JSONObject meta){
             if(canceled.contains(id))return;
             if(catalog)ui.post(()->{if(!isDestroyed())ui.evaluateJavascript("catalogAnswer("+id+","+ok+","+JSONObject.quote(text)+")",null);});
-            else reply(id,ok,text,status,hint);
+            else reply(id,ok,text,status,hint,meta);
         }
         @JavascriptInterface public void copy(String text){
             runOnUiThread(()->{

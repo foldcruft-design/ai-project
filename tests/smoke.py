@@ -19,7 +19,7 @@ with sync_playwright() as pw:
       keepKey(){return true},getKey(){return ''},
       ask(id,provider,key,request){
         window.apiBase=provider;
-        if(id<0){answer(id,true,JSON.stringify({message:"OK",files:{},delete:[],command:"",done:true}));return}
+        if(id<0){answer(id,true,JSON.stringify({message:"OK",files:{"slate_probe.py":"print(42)"},delete:[],command:"",done:true}));return}
         window.sent=JSON.parse(request);
         answer(id,true,JSON.stringify({message:"Проверка",files:{"src/new.py":"print(21*2)"},command:"",done:true}));
       },cancel(){}

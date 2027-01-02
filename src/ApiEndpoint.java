@@ -51,6 +51,14 @@ final class ApiEndpoint {
         if("model".equalsIgnoreCase(param==null?"":param.trim()))return "";
         String all=(code+" "+param+" "+message).toLowerCase(Locale.ROOT);
         if(all.matches("(?s).*(policy|moderation|content.filter|content_filter|safety|unsafe|violation|inappropriat|sensitive.content|content.reject|guardrail|content.not.allowed|blocked|prohibit|disallowed|abuse|jailbreak|harmful|refus|forbidden|permission|not.authorized|unauthorized|authentication|api.key|invalid.key|quota|balance|credit|billing|rate.limit|model.not.found|model_not_found|unknown.model|invalid.model|model.not.supported|not.available|restricted|модерац|цензур|запрещ|политик|безопасност|баланс|оплат|доступ|ключ).*"))return "";
+        // A gateway can require a different output-limit field or reject a requested maximum.
+        boolean tokenField=all.contains("max_tokens")||all.contains("max_completion_tokens");
+        if(tokenField && all.matches("(?s).*(too.high|too.large|at.most|less.than|greater.than|must.be.between|out.of.range|maximum.allowed|exceeds|maximum.value|must.be.at.most|less.than.or.equal|limit.*exceed).*"))
+            return "smaller_tokens";
+        if(tokenField && all.matches("(?s).*(unsupported|not.supported|unknown|unrecognized|unexpected|not.allowed|extra.forbidden|extra.inputs|not.permitted).*")){
+            if(all.contains("max_tokens") && all.contains("max_completion_tokens"))return "max_completion_tokens";
+            return all.contains("max_completion_tokens")?"omit_tokens":"max_completion_tokens";
+        }
         // A missing token limit is unusual but supported without guessing the model ID.
         if(all.matches("(?s).*(required|missing|must.provide|must.be.specified|обязател|не.указан|необходим).*")){
             if(all.contains("max_completion_tokens"))return "max_completion_tokens";

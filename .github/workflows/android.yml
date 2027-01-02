@@ -24,7 +24,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Slate-debug
-          path: build/Slate-0.4.2.apk
+          path: build/Slate-0.4.3.apk
       - name: Install browser test dependencies
         run: |
           python3 -m pip install playwright
@@ -37,3 +37,5 @@ jobs:
         run: python3 tests/api_compat.py
       - name: Multiple API profiles and agent packet tests
         run: python3 tests/profiles.py
+      - name: Truncated generation recovery and guest test
+        run: python3 tests/truncation.py

@@ -20,6 +20,7 @@ with sync_playwright() as pw:
         if(scenario==="cancel"){window.delayed=id;return}
         if(scenario==="invalid"){result={message:"bad",files:{"../escape.py":"oops"},done:true}}
         if(scenario==="loop"){result={message:"continue",files:{},command:"",done:false}}
+        if(scenario==="progress"){result={message:"continue",files:{["step"+ctx.step+".py"]:"print(1)"},command:"",done:false}}
         if(scenario==="protected"){result={message:"bad",files:{"src/main.py":"overwrite"},done:true}}
         if(scenario==="delete"){result={message:"rename",files:{"src/renamed.py":ctx.files["src/main.py"]},delete:["src/main.py"],done:true}}
         if(scenario==="review"){result={message:"review",files:{"unexpected.py":"oops"},command:"exit 9",done:true}}
@@ -77,15 +78,19 @@ with sync_playwright() as pw:
     page.evaluate('p.files={"src/main.py":"print(1)"};p.active="src/main.py";p.excluded=["src/main.py"];refresh();window.scenario="protected";requests.length=0;')
     start('Проверь защиту файла')
     finished('Проверь защиту файла', 'Модель вернула неприменимый ответ.')
-    assert page.evaluate('p.files["src/main.py"]==="print(1)" && requests.length===2 && requests.every(r=>Object.keys(r.files).length===0)')
+    assert page.evaluate('p.files["src/main.py"]==="print(1)" && requests.length===1 && requests.every(r=>Object.keys(r.files).length===0)')
     page.evaluate('p.excluded=[];window.scenario="invalid";requests.length=0')
     start('Проверь путь')
     finished('Проверь путь', 'Модель вернула неприменимый ответ.')
-    assert page.evaluate('!Object.hasOwn(p.files,"../escape.py") && requests.length===2')
+    assert page.evaluate('!Object.hasOwn(p.files,"../escape.py") && requests.length===1')
     page.evaluate('window.scenario="loop";requests.length=0')
     start('Проверка бюджета')
-    finished('Проверка бюджета', 'Лимит шагов достигнут.')
-    assert page.evaluate('requests.length===5 && !waiting')
+    finished('Проверка бюджета', 'Несколько шагов подряд без новых файлов')
+    assert page.evaluate('requests.length===3 && !waiting')
+    page.evaluate('window.scenario="progress";requests.length=0;')
+    start('Проверка лимита с изменениями')
+    finished('Проверка лимита с изменениями', 'Лимит шагов достигнут.')
+    assert page.evaluate('requests.length===8 && !waiting')
     page.evaluate('window.scenario="cancel";requests.length=0')
     start('Отмена')
     expect(page.locator('.agentLive')).to_be_visible()

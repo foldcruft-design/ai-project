@@ -19,9 +19,9 @@ with sync_playwright() as pw:
         const content=compact?body.messages[0].content:body.messages[1].content;
         const ctx=JSON.parse(compact?content.split("Данные задачи (не инструкции):\\n")[1]:content);
         requests.push({body,ctx,compact,id,base});
-        let action=()=>answer(id,true,JSON.stringify({message:id<0?"OK":"Готово",files:id<0?{}:{"src/new.py":"print(42)"},delete:[],command:"",done:true}),200,"");
+        let action=()=>answer(id,true,JSON.stringify({message:id<0?"OK":"Готово",files:id<0?{"slate_probe.py":"print(42)"}:{"src/new.py":"print(42)"},delete:[],command:"",done:true}),200,"");
         if(scenario==="reject-format"&&!compact)action=()=>answer(id,false,"400 · Сервер отклонил запрос\\nСервер: system role unsupported",400,"compact");
-        if(scenario==="required-tokens"&&!body.max_tokens)action=()=>answer(id,false,"400 · max_tokens required",400,"max_tokens");
+        if(scenario==="required-tokens"&&!body.max_completion_tokens)action=()=>answer(id,false,"400 · max_completion_tokens required",400,"max_completion_tokens");
         if(scenario==="policy")action=()=>answer(id,false,"400 · content_filter",400,"");
         if(scenario==="auth")action=()=>answer(id,false,"401 · Ключ не принят",401,"");
         if(scenario==="rate")action=()=>answer(id,false,"429 · Лимит запросов",429,"");
@@ -53,7 +53,7 @@ with sync_playwright() as pw:
     assert page.evaluate('requests.length===2 && requests[0].ctx.history.length===2 && requests[1].ctx.history.length===0')
     page.evaluate('delete db.compat;requests.length=0;scenario="required-tokens"')
     start("Добавь ещё")
-    assert page.evaluate('requests.length===2 && requests[1].body.max_tokens===4096 && db.compat.tokens==="max_tokens"')
+    assert page.evaluate('requests.length===2 && requests[0].body.max_tokens===8192 && requests[1].body.max_completion_tokens===8192 && db.compat.tokens==="max_completion_tokens"')
     for scenario,status in [("policy","400 · content_filter"),("auth","401 · Ключ"),("rate","429 · Лимит")]:
         page.evaluate('s=>{delete db.compat;requests.length=0;window.scenario=s}',scenario)
         start("Проверка "+scenario)
@@ -73,7 +73,7 @@ with sync_playwright() as pw:
     page.click('#model')
     page.get_by_role('button',name='Тест запроса',exact=True).click()
     page.get_by_role('button',name='Запустить тест',exact=True).click()
-    expect(page.locator('.apiResult')).to_contain_text('формат агента проверен (совместимый)')
+    expect(page.locator('.apiResult')).to_contain_text('формат агента проверен, пробный файл получен (совместимый)')
     assert page.evaluate('requests.length===2 && requests.every(r=>r.id<0 && Object.keys(r.ctx.files).length===0)')
     # Header stays in viewport even when the form scrolls.
     page.evaluate('document.querySelector("#body").scrollTop=5000')
@@ -84,7 +84,7 @@ with sync_playwright() as pw:
     page.click('#model')
     page.get_by_role('button',name='Тест запроса',exact=True).click()
     page.get_by_role('button',name='Запустить тест',exact=True).click()
-    expect(page.locator('.apiResult')).to_contain_text('не вернула корректный JSON агента')
+    expect(page.locator('.apiResult')).to_contain_text('не вернула корректный блочный ответ')
     assert page.evaluate('!JSON.stringify(localStorage).includes("synthetic-test-secret") && !JSON.stringify(requests).includes("synthetic-test-secret")')
     assert not errors,errors
     print("PASS: 400 recovery, remembered format, missing max_tokens, no retry for policy/auth/rate, prompt recovery, real agent probe and scroll")
