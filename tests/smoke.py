@@ -55,6 +55,7 @@ with sync_playwright() as pw:
     assert page.evaluate('p.files["src/new.py"] === "print(21*2)"')
     assert page.evaluate('Object.keys(JSON.parse(sent.messages[1].content).files).join() === "main.py"')
     assert page.evaluate('apiBase === "https://example.test/api/v1"')
+    page.wait_for_function("()=>!waiting",timeout=220000)
     click('[data-tab=editor]')
     click('#tabs button:last-child')
     expect(page.locator('#code')).to_have_value('print(21*2)')

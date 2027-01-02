@@ -1126,3 +1126,35 @@ body.warm .CodeMirror {
 .profileSwitcher label { margin:0; }
 .profileSwitcher button { min-height:44px; margin:0; border:1px solid var(--line); }
 .agentLinks { flex-wrap:wrap; }
+
+/* Workbench: compact, readable on narrow displays; no saturated accents. */
+.filePath {padding:8px 18px;font:11px/1.5 ui-monospace,monospace;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-bottom:1px solid var(--line);background:#181b1e}
+#tabs {padding:0 10px;gap:4px;min-height:44px;background:#17191b;}
+#tabs button {border-radius:8px 8px 0 0;max-width:210px;min-width:0;padding:0 10px;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:42px}
+#tabs button.chosen {background:#262a2d;color:var(--ink);border-bottom:2px solid var(--tint)}
+#tabs button small {font-size:10px;color:var(--dim)}
+#paper .CodeMirror {font-size:13px;line-height:1.55}
+#meta {font-size:11px;background:#1a1d20;border-top:1px solid var(--line);min-height:29px}
+#keys button {border-radius:9px;min-height:39px}
+#console {border-radius:12px;background:#15181b;padding:12px 13px;border:1px solid #303539}
+#output {font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4;user-select:text}
+#terminalResult {display:flex;align-items:center;gap:9px;padding:7px 10px;border:1px solid var(--line);border-radius:9px;background:#171b1e;flex-shrink:0;font:11px ui-monospace,monospace}
+#terminalResult[hidden] {display:none}
+#terminalExit {white-space:nowrap;font-weight:650}
+#terminalExit.pass {color:#b0d4c3}
+#terminalExit.fail {color:#e4aaa0}
+#terminalCommand {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dim)}
+.terminalWork {display:flex;gap:6px;flex-shrink:0}
+.terminalWork button {flex:1;min-width:0;min-height:38px;border:1px solid var(--line);border-radius:9px;padding:0 6px;font-size:11px;gap:5px}
+.terminalWork button i {width:15px;height:15px}
+#shellActions button {font-size:11px;min-height:34px}
+.teamPick {padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin:6px 0}
+.teamPick div {min-width:0;display:grid;gap:4px;overflow-wrap:anywhere}
+.teamPick small {font-size:11px;color:var(--dim)}
+@media(max-height:650px){#shell .bar{min-height:39px}.terminalWork button{min-height:32px}#shellActions button{min-height:30px}}
+
+.fileTree{display:grid;gap:3px;margin:6px 0 14px}
+.treeFolder{display:block;color:var(--dim);font:11px/1.5 ui-monospace,monospace;padding:10px 6px 3px;overflow-wrap:anywhere}
+.treeFile{display:flex;justify-content:flex-start;gap:10px;text-align:left;min-height:42px;width:100%;padding:0 12px;border-radius:8px;font-size:13px;border:1px solid transparent;overflow-wrap:anywhere}
+.treeFile.selected{border-color:var(--line);background:#292e30;color:var(--tint)}
+.treeFile i{width:17px;height:17px;flex-shrink:0}

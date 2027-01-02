@@ -79,6 +79,7 @@
           <button id="run" aria-label="Запуск" class="round white"><i data-icon="play"></i></button>
         </div>
         <div id="tabs"></div>
+        <div id="breadcrumb" class="filePath"></div>
         <div id="finder" class="row" hidden>
           <input id="needle" autocomplete="off" placeholder="Найти в файле" /><button id="next">
             Далее</button
@@ -111,12 +112,18 @@
           <div id="welcome">
             <strong>Консоль проекта</strong>
             <p>
-              Linux без сети. Файлы и текущая папка сохраняются в сессии. Чтобы перенести правки в
+              Изолированный Linux. Команды и ошибки передаются агенту при проверках. Чтобы перенести правки в
               редактор, нажми «Сохранить файлы».
             </p>
             <div id="tools"></div>
           </div>
           <pre id="output"></pre>
+        </div>
+        <div id="terminalResult" hidden><span id="terminalExit"></span><span id="terminalCommand"></span></div>
+        <div class="terminalWork">
+          <button id="projectRun"><i data-icon="play"></i>Проект</button>
+          <button id="repairTerminal"><i data-icon="bug"></i>Исправить ошибку</button>
+          <button id="netHelp"><i data-icon="down"></i>HTTPS</button>
         </div>
         <div id="shellActions">
           <button id="historyCmd"><i data-icon="undo"></i>История</button

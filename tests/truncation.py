@@ -112,7 +112,7 @@ with sync_playwright() as pw:
     page.wait_for_function("()=>!waiting && p.history.at(-1)?.who==='summary'",timeout=220000)
     assert len(requests)==3, requests
     assert page.evaluate('Object.keys(p.files).sort().join(",")==="bot.py,handlers.py,test_bot.py" && p.snapshots.length===1')
-    expect(page.locator("#history .summary").last).to_contain_text("команда проверки завершилась успешно")
+    expect(page.locator("#history .summary").last).to_contain_text("текущая версия прошла доступные проверки")
     expect(page.locator("#history .summary").last).to_contain_text("Токены ответа по данным API: 8892")
     expect(page.locator("#history").get_by_text("Сохранены только завершённые файлы",exact=False)).to_be_visible()
     # JSON truncation, no filename guessing, and zero progress are safe.

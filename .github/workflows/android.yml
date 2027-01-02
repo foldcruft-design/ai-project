@@ -18,13 +18,13 @@ jobs:
       - name: Check Android SDK
         run: test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" && test -f "$ANDROID_HOME/platforms/android-35/android.jar"
       - name: Java unit tests
-        run: javac -d /tmp/zipcheck src/ProjectZip.java tests/ZipTest.java src/ApiEndpoint.java tests/ApiTest.java && java -cp /tmp/zipcheck dev.foldcruft.slate.ZipTest && java -cp /tmp/zipcheck dev.foldcruft.slate.ApiTest
+        run: javac -d /tmp/zipcheck src/ProjectZip.java tests/ZipTest.java src/ApiEndpoint.java tests/ApiTest.java src/NetEndpoint.java tests/NetTest.java && java -cp /tmp/zipcheck dev.foldcruft.slate.ZipTest && java -cp /tmp/zipcheck dev.foldcruft.slate.ApiTest && java -cp /tmp/zipcheck dev.foldcruft.slate.NetTest
       - name: Build and verify signed APK
         run: bash build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Slate-debug
-          path: build/Slate-0.4.3.apk
+          path: build/Slate-0.5.0.apk
       - name: Install browser test dependencies
         run: |
           python3 -m pip install playwright
@@ -39,3 +39,5 @@ jobs:
         run: python3 tests/profiles.py
       - name: Truncated generation recovery and guest test
         run: python3 tests/truncation.py
+      - name: Mandatory repair and multi-agent workbench
+        run: python3 tests/workbench.py

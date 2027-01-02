@@ -43,7 +43,7 @@ with sync_playwright() as pw:
     # Set only mock credentials; no real service contacted.
     page.evaluate('db.model="mock";db.base="https://example.test/v1";connected=true;modelLabel()')
     if os.getenv('FAST'):
-        page.evaluate('''() => {window.execute=async(command, files)=> command.includes("mkdir")?{code:0,output:"PASS_AUTO",files:{...files,"reports/check.txt":"verified\\n"}}:{code:1,output:"AssertionError"};}''')
+        page.evaluate('''() => {window.execute=async(command, files)=> command.includes("mkdir")?{code:0,output:"PASS_AUTO",files:{...files,"reports/check.txt":"verified\\n"}}:(files["src/main.py"]?.includes("a-b")?{code:1,output:"AssertionError"}:{code:0,output:"PASS_AUTO",files});}''')
     def start(task):
         page.click('[data-tab=chat]')
         page.fill('#question', task)
@@ -104,7 +104,7 @@ with sync_playwright() as pw:
     assert page.evaluate('!Object.hasOwn(p.files,"unexpected.py") && requests.length===1')
     page.evaluate('window.scenario="delete";db.role="Разработчик";requests.length=0')
     start('Переименуй файл')
-    finished('Переименуй файл', 'Файлы сохранены. Модель не предложила команду проверки.')
+    finished('Переименуй файл', 'Задача завершена. Файлы сохранены')
     assert page.evaluate('!Object.hasOwn(p.files,"src/main.py") && p.files["src/renamed.py"]==="print(1)"')
     assert page.evaluate('!JSON.stringify(localStorage).includes("test-canary") && !JSON.stringify(requests).includes("test-canary")')
     assert not errors, errors

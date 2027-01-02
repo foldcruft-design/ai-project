@@ -114,6 +114,33 @@ public final class MainActivity extends Activity {
                 return true;
             }catch(Exception e){return false;}
         }
+        @JavascriptInterface public void fetchResource(int id,String rawUrl){
+            new Thread(()->{
+                HttpsURLConnection c=null;
+                boolean ok=false;
+                String result;
+                try{
+                    URL url=NetEndpoint.url(rawUrl);
+                    c=(HttpsURLConnection)url.openConnection(Proxy.NO_PROXY);
+                    c.setInstanceFollowRedirects(false);
+                    c.setConnectTimeout(12000);
+                    c.setReadTimeout(12000);
+                    c.setRequestMethod("GET");
+                    c.setRequestProperty("Accept","text/plain, text/html, application/json");
+                    int status=c.getResponseCode();
+                    if(status!=200)throw new IOException("HTTPS "+status+" (перенаправления отключены)");
+                    String type=c.getContentType();
+                    if(type==null || !(type.startsWith("text/")||type.startsWith("application/json")))
+                        throw new IOException("Поддерживаются только текстовые документы");
+                    result=read(c.getInputStream(),65536);
+                    if(result.indexOf(0)>=0)throw new IOException("Двоичный ответ запрещён");
+                    ok=true;
+                }catch(Exception e){result="Загрузка не выполнена: "+e.getMessage();}
+                finally{if(c!=null)c.disconnect();}
+                final boolean success=ok;final String value=result;
+                ui.post(()->{if(!isDestroyed())ui.evaluateJavascript("networkAnswer("+id+","+success+","+JSONObject.quote(value)+")",null);});
+            }).start();
+        }
         @JavascriptInterface public void catalog(int id,String base,String token){
             requestApi(id,base,token,null);
         }
