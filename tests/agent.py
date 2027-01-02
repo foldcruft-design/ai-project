@@ -104,7 +104,10 @@ with sync_playwright() as pw:
     assert page.evaluate('!Object.hasOwn(p.files,"unexpected.py") && requests.length===1')
     page.evaluate('window.scenario="delete";db.role="Разработчик";requests.length=0')
     start('Переименуй файл')
-    finished('Переименуй файл', 'Задача завершена. Файлы сохранены')
+    # Renaming now triggers mandatory verification in a fresh Linux guest.
+    # Wait for the real command to finish (including guest boot), not only the API reply.
+    finished('Переименуй файл', 'Задача завершена. Файлы сохранены', timeout=220000)
+    assert page.evaluate('lastTerminalResult.code === 0'), 'Renamed project did not pass Linux verification'
     assert page.evaluate('!Object.hasOwn(p.files,"src/main.py") && p.files["src/renamed.py"]==="print(1)"')
     assert page.evaluate('!JSON.stringify(localStorage).includes("test-canary") && !JSON.stringify(requests).includes("test-canary")')
     assert not errors, errors
