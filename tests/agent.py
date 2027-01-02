@@ -30,7 +30,7 @@ with sync_playwright() as pw:
             result={message:"Исправляю арифметику",files:{"src/main.py":"def add(a,b):\\n    return a+b\\n"},command:"python3 test_main.py && mkdir -p reports && echo verified > reports/check.txt",done:true};
           }
         }
-        setTimeout(()=>answer(id,true,JSON.stringify(result)),20);
+        setTimeout(()=>answer(id,true,JSON.stringify(result)),scenario==="invalid"?200:20);
       }
     }''')
     page.goto('http://127.0.0.1:%s/' % server.server_port)
@@ -49,9 +49,18 @@ with sync_playwright() as pw:
         page.click('#send')
         expect(page.get_by_text('Запустить агента?',exact=True)).to_be_visible()
         page.get_by_role('button',name='Запустить',exact=True).click()
+
+    def finished(task, summary, timeout=10000):
+        # The feed retains earlier summaries. A matching message from a previous
+        # task is not evidence that the newly launched task has finished.
+        page.wait_for_function(
+            "task => requests.length > 0 && requests.every(r => r.task === task) && !waiting && agent === null",
+            arg=task, timeout=timeout)
+        expect(page.locator('#history .summary').last).to_contain_text(summary)
+
     start('Создай программу с тестом с нуля')
     expect(page.get_by_text('Проверка не прошла · код 1',exact=False)).to_be_visible(timeout=220000)
-    expect(page.get_by_text('Задача завершена. Файлы сохранены',exact=False)).to_be_visible(timeout=220000)
+    finished('Создай программу с тестом с нуля', 'Задача завершена. Файлы сохранены', timeout=220000)
     assert page.evaluate('requests.length===2 && Object.keys(requests[0].files).length===0 && p.files["src/main.py"].includes("a+b") && p.files["reports/check.txt"].trim()==="verified"')
     assert page.evaluate('p.snapshots.length===1 && Object.keys(p.snapshots[0].files).length===0')
     page.click('[data-tab=editor]')
@@ -67,29 +76,30 @@ with sync_playwright() as pw:
     # Verify protected paths, atomic validation, max budget, cancellation, review and rename.
     page.evaluate('p.files={"src/main.py":"print(1)"};p.active="src/main.py";p.excluded=["src/main.py"];refresh();window.scenario="protected";requests.length=0;')
     start('Проверь защиту файла')
-    expect(page.get_by_text('Модель вернула неприменимый ответ.',exact=False)).to_be_visible()
+    finished('Проверь защиту файла', 'Модель вернула неприменимый ответ.')
     assert page.evaluate('p.files["src/main.py"]==="print(1)" && requests.length===2 && requests.every(r=>Object.keys(r.files).length===0)')
     page.evaluate('p.excluded=[];window.scenario="invalid";requests.length=0')
     start('Проверь путь')
-    expect(page.get_by_text('Модель вернула неприменимый ответ.',exact=False).last).to_be_visible()
+    finished('Проверь путь', 'Модель вернула неприменимый ответ.')
     assert page.evaluate('!Object.hasOwn(p.files,"../escape.py") && requests.length===2')
     page.evaluate('window.scenario="loop";requests.length=0')
     start('Проверка бюджета')
-    expect(page.get_by_text('Лимит шагов достигнут.',exact=False)).to_be_visible()
+    finished('Проверка бюджета', 'Лимит шагов достигнут.')
     assert page.evaluate('requests.length===5 && !waiting')
     page.evaluate('window.scenario="cancel";requests.length=0')
     start('Отмена')
     expect(page.locator('.agentLive')).to_be_visible()
     page.get_by_role('button',name='Остановить',exact=True).click()
     page.evaluate('answer(delayed,true,JSON.stringify({message:"late",files:{"late.py":"bad"},done:true}))')
+    finished('Отмена', 'Агент остановлен.')
     assert page.evaluate('!waiting && canceled && !Object.hasOwn(p.files,"late.py")')
     page.evaluate('window.scenario="review";db.role="Ревьюер";requests.length=0')
     start('Ревью')
-    expect(page.get_by_text('review',exact=False)).to_be_visible()
+    finished('Ревью', 'review')
     assert page.evaluate('!Object.hasOwn(p.files,"unexpected.py") && requests.length===1')
     page.evaluate('window.scenario="delete";db.role="Разработчик";requests.length=0')
     start('Переименуй файл')
-    expect(page.get_by_text('Файлы сохранены. Модель не предложила команду проверки.',exact=False)).to_be_visible()
+    finished('Переименуй файл', 'Файлы сохранены. Модель не предложила команду проверки.')
     assert page.evaluate('!Object.hasOwn(p.files,"src/main.py") && p.files["src/renamed.py"]==="print(1)"')
     assert page.evaluate('!JSON.stringify(localStorage).includes("test-canary") && !JSON.stringify(requests).includes("test-canary")')
     assert not errors, errors

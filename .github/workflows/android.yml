@@ -15,15 +15,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" && test -f "$ANDROID_HOME/platforms/android-35/android.jar"
-      - run: javac -d /tmp/zipcheck src/ProjectZip.java tests/ZipTest.java src/ApiEndpoint.java tests/ApiTest.java && java -cp /tmp/zipcheck dev.foldcruft.slate.ZipTest && java -cp /tmp/zipcheck dev.foldcruft.slate.ApiTest
-      - run: bash build.sh
+      - name: Check Android SDK
+        run: test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" && test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+      - name: Java unit tests
+        run: javac -d /tmp/zipcheck src/ProjectZip.java tests/ZipTest.java src/ApiEndpoint.java tests/ApiTest.java && java -cp /tmp/zipcheck dev.foldcruft.slate.ZipTest && java -cp /tmp/zipcheck dev.foldcruft.slate.ApiTest
+      - name: Build and verify signed APK
+        run: bash build.sh
       - uses: actions/upload-artifact@v4
         with:
           name: Slate-debug
           path: build/Slate-0.4.0.apk
-      - run: |
+      - name: Install browser test dependencies
+        run: |
           python3 -m pip install playwright
           python3 -m playwright install --with-deps chromium
-          python3 tests/smoke.py
-          python3 tests/agent.py
+      - name: Editor and Linux smoke tests
+        run: python3 tests/smoke.py
+      - name: Autonomous agent integration tests
+        run: python3 tests/agent.py
