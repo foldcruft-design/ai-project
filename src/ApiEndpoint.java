@@ -11,11 +11,24 @@ final class ApiEndpoint {
                 uri.getRawUserInfo()!=null || uri.getRawQuery()!=null || uri.getRawFragment()!=null ||
                 !uri.getRawPath().matches("(/[A-Za-z0-9._~-]+)*/?") ||
                 uri.getRawPath().contains("..")) throw new Exception();
+            String host=uri.getHost().toLowerCase(Locale.ROOT);
+            if(host.equals("generativelanguage.googleapis.com")||host.equals("aistudio.google.com")||host.equals("openrouter.ai"))
+                throw new IllegalArgumentException("Этот API имеет возрастные ограничения 18+.");
             String path=uri.getRawPath().replaceAll("/+$","");
             path=path.replaceFirst("/(?:chat/completions|models)$","");
             if(path.equals("/login")||path.equals("/chat"))throw new Exception();
             return "https://"+uri.getRawAuthority()+path;
-        }catch(Exception e){throw new IllegalArgumentException("Нужен HTTPS Base URL без ключа, параметров или ссылки входа");}
+        }catch(IllegalArgumentException e){throw e;}catch(Exception e){throw new IllegalArgumentException("Нужен HTTPS Base URL без ключа, параметров или ссылки входа");}
+    }
+    static String profileSlot(String profile,String rawBase){
+        if(profile==null||!profile.matches("p-[a-z0-9-]{5,80}"))
+            throw new IllegalArgumentException("Некорректный ID подключения");
+        return "profile:"+profile+"|"+base(rawBase);
+    }
+    static int embeddedStatus(String code,int status){
+        String lower=code==null?"":code.toLowerCase(Locale.ROOT);
+        if(lower.matches(".*(insufficient.balance|insufficient.credit|payment.required|billing.hard.limit).*"))return 402;
+        return status;
     }
     static String error(int status){
         switch(status){

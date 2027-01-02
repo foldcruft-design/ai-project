@@ -103,6 +103,17 @@ public final class MainActivity extends Activity {
                 return true;
             }catch(Exception e){return false;}
         }
+        @JavascriptInterface public String getProfileKey(String id,String base){
+            try{return new KeyVault(MainActivity.this).get(ApiEndpoint.profileSlot(id,base));}catch(Exception e){return "";}
+        }
+        @JavascriptInterface public boolean keepProfileKey(String id,String base,String token,boolean keep){
+            try{
+                KeyVault vault=new KeyVault(MainActivity.this);
+                String slot=ApiEndpoint.profileSlot(id,base);
+                if(keep&&!token.isEmpty())vault.save(slot,token);else vault.remove(slot);
+                return true;
+            }catch(Exception e){return false;}
+        }
         @JavascriptInterface public void catalog(int id,String base,String token){
             requestApi(id,base,token,null);
         }
@@ -150,13 +161,14 @@ public final class MainActivity extends Activity {
                 }
                 if(status==0 && (code.equals("invalid_request_error")||code.equals("invalid_request")))status=400;
             }
+            status=ApiEndpoint.embeddedStatus(code+" "+type,status);
             String hint=ApiEndpoint.formatHint(status,code+" "+type,param,message);
             String detail=ApiEndpoint.error(status);
             String safeCode=ApiEndpoint.safeDiagnostic(code,token), safeParam=ApiEndpoint.safeDiagnostic(param,token);
             String safeMessage=ApiEndpoint.safeDiagnostic(message,token);
             if(!safeCode.isEmpty()&&!safeCode.equals(String.valueOf(status)))detail+=" · "+safeCode;
             if(!safeParam.isEmpty())detail+=" · параметр "+safeParam;
-            if(!safeMessage.isEmpty())detail+="\nСервер: "+safeMessage;
+            if(status!=402&&!safeMessage.isEmpty())detail+="\nСервер: "+safeMessage;
             deliver(id,false,detail,catalog,status,catalog?"":hint);
         }
         private void requestApi(int id,String base,String token,String request){
@@ -197,7 +209,7 @@ public final class MainActivity extends Activity {
                         diagnose(id,status,result,"",token,catalog);
                         return;
                     }
-                    String response;
+                    String response, responseHint="";
                     if(catalog){
                         JSONArray data=result.optJSONArray("data");
                         if(data==null)data=result.optJSONArray("models");
@@ -217,6 +229,7 @@ public final class MainActivity extends Activity {
                         JSONObject choice=choices==null?null:choices.optJSONObject(0);
                         if(choice==null)throw new IOException("В ответе API нет choices. Проверь совместимость с Chat Completions");
                         String reason=field(choice,"finish_reason");
+                        if("length".equals(reason)||"max_tokens".equals(reason))responseHint="truncated";
                         if("content_filter".equals(reason)||"safety".equals(reason))throw new IOException("Сервер остановил ответ из-за ограничения содержимого");
                         JSONObject message=choice.optJSONObject("message");
                         Object content=message==null?null:message.opt("content");
@@ -235,12 +248,12 @@ public final class MainActivity extends Activity {
                         }else if(content instanceof String)response=(String)content;
                         else response=field(choice,"text");
                         if(response.trim().isEmpty()||"null".equals(response.trim())){
-                            if("length".equals(reason))throw new IOException("Исчерпан лимит генерации до текстового ответа. Уменьши задачу или выбери другую модель");
+                            if("truncated".equals(responseHint)){deliver(id,true,"",catalog,status,responseHint);return;}
                             if(message!=null&&!field(message,"refusal").isEmpty())throw new IOException("Модель отказалась отвечать");
                             throw new IOException("API вернул пустой текст. Выбери модель с текстовым выводом");
                         }
                     }
-                    deliver(id,true,response,catalog,status,"");
+                    deliver(id,true,response,catalog,status,responseHint);
                 }catch(Exception e){
                     String detail=e instanceof java.net.SocketTimeoutException?"Сервер не ответил вовремя":
                         e instanceof java.net.UnknownHostException?"Не найден сервер. Проверь адрес и интернет":
