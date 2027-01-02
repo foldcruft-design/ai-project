@@ -95,7 +95,7 @@ with sync_playwright() as pw:
           const r=await fetch("/v1/chat/completions",{method:"POST",headers:{"Content-Type":"application/json"},body:request});
           const j=await r.json(), c=j.choices[0];
           answer(id,true,c.message.content,r.status,c.finish_reason==="length"?"truncated":"",
-            {completion:j.usage.completion_tokens,reasoning:j.usage.completion_tokens_details.reasoning_tokens});
+            {prompt:j.usage.prompt_tokens,completion:j.usage.completion_tokens,reasoning:j.usage.completion_tokens_details.reasoning_tokens});
         } catch(e) {answer(id,false,String(e),0,"")}
       }
     }''')
@@ -107,6 +107,7 @@ with sync_playwright() as pw:
     def start(text):
         page.fill("#question",text)
         page.click("#send")
+        page.get_by_label("Лимит ответа на запрос (токены)").select_option("8192")
         page.get_by_role("button",name="Запустить",exact=True).click()
     start("Напиши небольшого бота в несколько файлов")
     page.wait_for_function("()=>!waiting && p.history.at(-1)?.who==='summary'",timeout=220000)

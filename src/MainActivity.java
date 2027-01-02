@@ -151,6 +151,30 @@ public final class MainActivity extends Activity {
             Object value=obj==null?null:obj.opt(name);
             return value instanceof String || value instanceof Number ? String.valueOf(value) : "";
         }
+        private void usageCount(JSONObject target,String key,JSONObject source,String... names){
+            if(source==null)return;
+            for(String name:names){
+                try{
+                    Object value=source.opt(name);
+                    if(value==null||JSONObject.NULL.equals(value))continue;
+                    long count=Long.parseLong(String.valueOf(value));
+                    // A very large reported count is still a reason to stop, not to ignore it.
+                    if(count>=0){target.put(key,Math.min(count,1000000000L));return;}
+                }catch(Exception ignored){}
+            }
+        }
+        private JSONObject usageMeta(JSONObject response){
+            JSONObject meta=new JSONObject();
+            JSONObject usage=response==null?null:response.optJSONObject("usage");
+            if(usage==null)return meta;
+            usageCount(meta,"prompt",usage,"prompt_tokens","input_tokens");
+            usageCount(meta,"completion",usage,"completion_tokens","output_tokens");
+            usageCount(meta,"total",usage,"total_tokens");
+            JSONObject details=usage.optJSONObject("completion_tokens_details");
+            usageCount(meta,"reasoning",details,"reasoning_tokens");
+            if(!meta.has("reasoning"))usageCount(meta,"reasoning",usage,"reasoning_tokens");
+            return meta;
+        }
         private void diagnose(int id,int http,JSONObject result,String plain,String token,boolean catalog){
             JSONObject error=result==null?null:result.optJSONObject("error");
             JSONObject info=error==null?result:error;
@@ -196,14 +220,22 @@ public final class MainActivity extends Activity {
             if(!safeCode.isEmpty()&&!safeCode.equals(String.valueOf(status)))detail+=" · "+safeCode;
             if(!safeParam.isEmpty())detail+=" · параметр "+safeParam;
             if(status!=402&&!safeMessage.isEmpty())detail+="\nСервер: "+safeMessage;
-            deliver(id,false,detail,catalog,status,catalog?"":hint);
+            deliver(id,false,detail,catalog,status,catalog?"":hint,usageMeta(result));
         }
         private void requestApi(int id,String base,String token,String request){
             new Thread(()->{
                 HttpsURLConnection client=null;
                 boolean catalog=request==null;
+                JSONObject meta=new JSONObject();
                 try {
                     String endpoint=ApiEndpoint.base(base)+(catalog?"/models":"/chat/completions");
+                    if(!catalog){
+                        JSONObject payload=new JSONObject(request);
+                        boolean max=payload.has("max_tokens"), completionMax=payload.has("max_completion_tokens");
+                        long cap=payload.optLong(max?"max_tokens":"max_completion_tokens",-1);
+                        if(max==completionMax || cap<1 || cap>16384 || request.getBytes("UTF-8").length>192*1024)
+                            throw new IllegalArgumentException("Запрос заблокирован защитой расхода: отсутствует допустимый лимит или превышен размер контекста");
+                    }
                     if(token.length()>4096 || token.matches("(?s).*\\s.*"))throw new IOException("Ключ содержит пробелы");
                     client=(HttpsURLConnection)new URL(endpoint).openConnection();
                     calls.put(id,client);
@@ -237,7 +269,7 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     String response, responseHint="";
-                    JSONObject meta=new JSONObject();
+                    meta=usageMeta(result);
                     if(catalog){
                         JSONArray data=result.optJSONArray("data");
                         if(data==null)data=result.optJSONArray("models");
@@ -263,14 +295,6 @@ public final class MainActivity extends Activity {
                         if("content_filter".equals(finish)||"safety".equals(finish)||"refusal".equals(finish))throw new IOException("Сервер остановил ответ из-за ограничения содержимого");
                         JSONObject message=choice.optJSONObject("message");
                         if(message!=null&&!field(message,"refusal").isEmpty())throw new IOException("Модель отказалась отвечать");
-                        JSONObject usage=result.optJSONObject("usage");
-                        if(usage!=null){
-                            long completion=usage.optLong("completion_tokens",usage.optLong("output_tokens",0));
-                            JSONObject details=usage.optJSONObject("completion_tokens_details");
-                            long reasoning=details==null?usage.optLong("reasoning_tokens",0):details.optLong("reasoning_tokens",0);
-                            meta.put("completion",Math.max(0,Math.min(10000000,completion)));
-                            meta.put("reasoning",Math.max(0,Math.min(10000000,reasoning)));
-                        }
                         Object content=message==null?null:message.opt("content");
                         if(content instanceof JSONArray){
                             StringBuilder combined=new StringBuilder();JSONArray parts=(JSONArray)content;
@@ -298,7 +322,7 @@ public final class MainActivity extends Activity {
                         e instanceof java.net.UnknownHostException?"Не найден сервер. Проверь адрес и интернет":
                         e instanceof javax.net.ssl.SSLException?"Ошибка TLS. Проверь HTTPS и сертификат сервера":
                         e instanceof IllegalArgumentException?String.valueOf(e.getMessage()):e instanceof IOException&&e.getClass()==IOException.class?String.valueOf(e.getMessage()):"Не удалось соединиться с API";
-                    deliver(id,false,ApiEndpoint.safeDiagnostic(detail,token),catalog,0,"");
+                    deliver(id,false,ApiEndpoint.safeDiagnostic(detail,token),catalog,0,"",meta);
                 }
                 finally{if(client!=null)client.disconnect();calls.remove(id);canceled.remove(id);}
             }).start();

@@ -53,6 +53,7 @@ with sync_playwright() as pw:
         page.evaluate('''()=>{window.execute=async(command,files)=>({code:files["main.py"]?.includes("a-b")?1:0,output:files["main.py"]?.includes("a-b")?"AssertionError":"OK",files})}''')
     page.fill("#question","Создай программу и проверь")
     page.click("#send")
+    page.get_by_label("Максимум запросов на задачу").select_option("8")
     page.locator(".teamPick input").first.check()
     page.locator(".teamPick input").last.check()
     page.get_by_role("button",name="Запустить",exact=True).click()

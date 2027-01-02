@@ -55,7 +55,7 @@ with sync_playwright() as pw:
     assert page.evaluate('requests.length===2 && requests[0].ctx.history.length===2 && requests[1].ctx.history.length===0')
     page.evaluate('delete db.compat;requests.length=0;scenario="required-tokens"')
     start("Добавь ещё")
-    assert page.evaluate('requests.length===2 && requests[0].body.max_tokens===8192 && requests[1].body.max_completion_tokens===8192 && db.compat.tokens==="max_completion_tokens"')
+    assert page.evaluate('requests.length===2 && requests[0].body.max_tokens===4096 && requests[1].body.max_completion_tokens===4096 && db.compat.tokens==="max_completion_tokens"')
     for scenario,status in [("policy","400 · content_filter"),("auth","401 · Ключ"),("rate","429 · Лимит")]:
         page.evaluate('s=>{delete db.compat;requests.length=0;window.scenario=s}',scenario)
         start("Проверка "+scenario)

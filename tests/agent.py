@@ -27,7 +27,7 @@ with sync_playwright() as pw:
         if(scenario==="build"){
           if(ctx.step===1) result={message:"Создаю программу и тест",files:{"src/main.py":"def add(a,b):\\n    return a-b\\n","test_main.py":"from src.main import add\\nassert add(2, 3) == 5\\nprint('PASS_AUTO')\\n"},command:"python3 test_main.py",done:true};
           else {
-            if(ctx.previous.test.code===0||!ctx.previous.test.output.includes("AssertionError")||!ctx.files["src/main.py"]) throw Error("Real failing output not sent");
+            if(ctx.lastTest.code===0||!ctx.lastTest.output.includes("AssertionError")||!ctx.files["src/main.py"]) throw Error("Real failing output not sent");
             result={message:"Исправляю арифметику",files:{"src/main.py":"def add(a,b):\\n    return a+b\\n"},command:"python3 test_main.py && mkdir -p reports && echo verified > reports/check.txt",done:true};
           }
         }
@@ -44,11 +44,13 @@ with sync_playwright() as pw:
     page.evaluate('db.model="mock";db.base="https://example.test/v1";connected=true;modelLabel()')
     if os.getenv('FAST'):
         page.evaluate('''() => {window.execute=async(command, files)=> command.includes("mkdir")?{code:0,output:"PASS_AUTO",files:{...files,"reports/check.txt":"verified\\n"}}:(files["src/main.py"]?.includes("a-b")?{code:1,output:"AssertionError"}:{code:0,output:"PASS_AUTO",files});}''')
-    def start(task):
+    def start(task, budget=3):
         page.click('[data-tab=chat]')
         page.fill('#question', task)
         page.click('#send')
         expect(page.get_by_text('Запустить агента?',exact=True)).to_be_visible()
+        if page.get_by_label('Максимум запросов на задачу').count():
+            page.get_by_label('Максимум запросов на задачу').select_option(str(budget))
         page.get_by_role('button',name='Запустить',exact=True).click()
 
     def finished(task, summary, timeout=10000):
@@ -88,7 +90,7 @@ with sync_playwright() as pw:
     finished('Проверка бюджета', 'Несколько шагов подряд без новых файлов')
     assert page.evaluate('requests.length===3 && !waiting')
     page.evaluate('window.scenario="progress";requests.length=0;')
-    start('Проверка лимита с изменениями')
+    start('Проверка лимита с изменениями', budget=8)
     finished('Проверка лимита с изменениями', 'Лимит шагов достигнут.')
     assert page.evaluate('requests.length===8 && !waiting')
     page.evaluate('window.scenario="cancel";requests.length=0')

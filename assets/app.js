@@ -1122,7 +1122,7 @@ function chosenFormat(base, model, preference = db.apiFormat || "auto") {
   const saved = db.compat;
   if (saved?.base === base && saved?.model === model) return {
     compact: saved.compact!==false,
-    tokens: ["max_tokens", "max_completion_tokens", "none"].includes(saved.tokens) ? saved.tokens : "max_tokens",
+    tokens: ["max_tokens", "max_completion_tokens"].includes(saved.tokens) ? saved.tokens : "max_tokens",
   };
   return { compact: false, tokens: "max_tokens" };
 }
@@ -1135,7 +1135,7 @@ function nextApiFormat(format,hint) {
   const next={...format};
   if(hint==="compact")next.compact=true;
   else if(hint==="max_tokens" || hint==="max_completion_tokens")next.tokens=hint;
-  else if(hint==="omit_tokens")next.tokens="none";
+  else if(hint==="omit_tokens")return null; // Never send an unbounded generation.
   else if(hint==="smaller_tokens") {
     const n=next.budget||DEFAULT_OUTPUT_TOKENS;
     if(n<=1024)return null;
@@ -1159,7 +1159,7 @@ function agentPayload(model, role, context, format) {
   ];
   // Explicit output allowance for code and reasoning; gateway may enforce a smaller cap.
   const payload = { model, messages };
-  if (format.tokens === "max_tokens" || format.tokens === "max_completion_tokens") payload[format.tokens] = format.budget || DEFAULT_OUTPUT_TOKENS;
+  payload[format.tokens === "max_completion_tokens" ? "max_completion_tokens" : "max_tokens"] = format.budget || DEFAULT_OUTPUT_TOKENS;
   return JSON.stringify(payload);
 }
 function compatibleHint(status, hint) {
@@ -1397,7 +1397,8 @@ function settings(editId = db.activeConnection) {
           if(current.compat?.base===b && current.compat?.model===m && pref==="auto") format={compact:current.compat.compact!==false,tokens:current.compat.tokens||"max_tokens",budget:DEFAULT_OUTPUT_TOKENS};
           if(!saved && editId===db.activeConnection)format=chosenFormat(b,m,pref);
           format.blocks=replyPreference()!=="json";
-          format.budget=DEFAULT_OUTPUT_TOKENS;
+          format.budget=1024; // A tiny connection probe must not reserve a full coding response.
+          if(format.tokens==="none")format.tokens="max_tokens";
           function testFormat() {
             if (!sheet.open || !state.isConnected) return;
             attempts++;
@@ -1413,7 +1414,7 @@ function settings(editId = db.activeConnection) {
                   if (attempts === 1 && pref === "auto" && alt) {
                     format=alt;testFormat();return;
                   }
-                  state.textContent = text;
+                  state.textContent = hint==="omit_tokens"?"Сервер требует запрос без лимита. Это запрещено защитой расхода.":text;
                   return;
                 }
                 try {
@@ -1540,7 +1541,7 @@ function preferences() {
     },
     "folder",
   );
-  body.append(node("p", "Slate 0.5.0  ·  Локальный Linux"));
+  body.append(node("p", "Slate 0.5.1  ·  Локальный Linux"));
 }
 function applyTheme() {
   document.body.classList.toggle("oled", !!db.oled);
@@ -1601,8 +1602,58 @@ function diff(oldText, newText) {
   }
   return box;
 }
-const MAX_AGENT_REQUESTS = 8;
-const DEFAULT_OUTPUT_TOKENS = 8192;
+const MAX_AGENT_REQUESTS = 3;
+const DEFAULT_OUTPUT_TOKENS = 4096;
+const DEFAULT_USAGE_LIMIT = 32000;
+const DEFAULT_CONTEXT_KIB = 192;
+// Bytes and provider tokens are different quantities. Keep separate hard local
+// limits for submitted context and requested output, and a reported-usage stop.
+function byteSize(value){return new TextEncoder().encode(value).length;}
+function newUsage(){return {prompt:0,completion:0,reasoning:0,total:0,known:0,unknown:0,promptReports:0,completionReports:0};}
+function validCount(value){
+  return typeof value==="number"&&Number.isSafeInteger(value)&&value>=0?value:null;
+}
+function usageSummary(a){
+  const u=a.usage;
+  const lines=["Контекст отправлен: "+(a.sentBytes/1024).toFixed(1)+" КиБ · запрошенный максимум ответа: "+a.requestedOutput];
+  if(u.promptReports)lines.push("Входные токены по данным API: "+u.prompt);
+  if(u.completionReports)lines.push("Токены ответа по данным API: "+u.completion+(u.reasoning>0?" · рассуждения: "+u.reasoning:""));
+  if(u.known)lines.push("Всего по данным API: "+u.total+(u.unknown?" (не по всем запросам)":"")+" / "+a.usageLimit);
+  if(u.unknown||!u.known)lines.push("Точный расход неизвестен: API не сообщил полный usage по всем запросам. Баланс провайдера может считаться иначе.");
+  return lines.join("\n");
+}
+function stopBudget(a,reason){
+  p.draft=a.text;
+  finishAgent(a,"Защита расхода · "+reason+"\nНовые API-запросы остановлены. Ранее сохранённые файлы и задание сохранены.");
+}
+function reserveRequest(a,request,maxOutput){
+  const bytes=byteSize(request);
+  if(!Number.isSafeInteger(maxOutput)||maxOutput<1||maxOutput>16384){stopBudget(a,"Запрос без допустимого лимита ответа запрещён.");return false;}
+  if(a.usage.total>=a.usageLimit){stopBudget(a,"Достигнут лимит токенов по данным API.");return false;}
+  if(a.usage.total+maxOutput>a.usageLimit){stopBudget(a,"Остаток бюджета меньше лимита следующего ответа.");return false;}
+  if(bytes>192*1024||a.sentBytes+bytes>a.contextBytesLimit){stopBudget(a,"Исчерпан лимит отправляемого контекста. Уменьши список доступных файлов.");return false;}
+  a.sentBytes+=bytes;
+  a.requestedOutput+=maxOutput;
+  a.inflightOutput=maxOutput;
+  return true;
+}
+function accountUsage(a,meta){
+  if(a.accountedId===a.id)return false;
+  a.accountedId=a.id;
+  const u=a.usage, prompt=validCount(meta?.prompt), completion=validCount(meta?.completion), reasoning=validCount(meta?.reasoning), total=validCount(meta?.total);
+  if(prompt!==null){u.prompt+=prompt;u.promptReports++;}
+  if(completion!==null){u.completion+=completion;u.completionReports++;}
+  if(reasoning!==null)u.reasoning+=reasoning;
+  // Reasoning tokens are often a subset of completion tokens; never add them again.
+  const aggregate=prompt!==null&&completion!==null?prompt+completion:null;
+  const reported=total===null?aggregate:aggregate===null?total:Math.max(total,aggregate);
+  if(reported===null)u.unknown++;else {u.known++;u.total+=reported;}
+  if((completion!==null&&completion>a.inflightOutput)||(reasoning!==null&&reasoning>a.inflightOutput)){
+    stopBudget(a,"Провайдер сообщил превышение запрошенного лимита ответа ("+a.inflightOutput+"). Последний ответ не применён.");return false;
+  }
+  if(reported!==null&&u.total>a.usageLimit){stopBudget(a,"Провайдер сообщил "+u.total+" токенов при лимите "+a.usageLimit+". Последний ответ не применён.");return false;}
+  return true;
+}
 function renderChat() {
   const host = $("history");
   host.replaceChildren();
@@ -1629,6 +1680,7 @@ function renderChat() {
     live.append(top, progress);
     const files = [...agent.touched];
     live.append(node("small", files.length ? "Изменено файлов: " + files.length : "Рабочая область готова"));
+    live.append(node("small","Контекст: "+(agent.sentBytes/1024).toFixed(1)+" КиБ · "+(agent.usage.known?agent.usage.total+" / "+agent.usageLimit+" токенов API":"usage ещё неизвестен")));
     host.append(live);
   } else if (p.history.at(-1)?.who === "summary") {
     const row = node("div", null, "row agentLinks");
@@ -1876,7 +1928,7 @@ function finishAgent(a, text) {
   cm.setOption("readOnly", !p.active);
   $("run").disabled = !p.active;
   entry(text + "\nЗапросов: " + a.calls + "/" + a.limit + " · Файлов изменено: " + a.touched.size +
-    (a.usage?.completion>0?"\nТокены ответа по данным API: "+a.usage.completion+(a.usage.reasoning>0?" · рассуждения: "+a.usage.reasoning:""):""), "summary");
+    "\n"+usageSummary(a), "summary");
   refresh();
 }
 function requestAgent(a, feedback = null, retry = false) {
@@ -1891,20 +1943,20 @@ function requestAgent(a, feedback = null, retry = false) {
   const context = {
     task: a.text, files: jobVisible(a), history: a.step===1?a.history:[],
     excludedPaths: [...a.excluded], step: a.step, maxSteps: a.limit,
-    previous: feedback,
-    lastTest: a.lastResult, unresolvedFailure: a.failedResult || null,
-    unresolvedTests: [...a.failedCommands.values()].slice(-3),
+    previous: feedback ? {...feedback,test:undefined} : null,
+    lastTest: a.lastResult,
+    unresolvedTests: [...a.failedCommands.values()].filter(r=>r!==a.lastResult).slice(-3),
     discussion: a.discussion || [],
     completedPaths:[...a.touched],
     remainingRequests:a.limit-a.calls,
     outputFocus:a.focus||"Один законченный файл за ответ. Затем коротко укажи следующий шаг.",
   };
   let request = agentPayload(a.model, a.role, context, a.format);
-  if (request.length > 400000) {
+  if (byteSize(request) > Math.min(192*1024,a.contextBytesLimit-a.sentBytes)) {
     context.history = [];
     request = agentPayload(a.model, a.role, context, a.format);
   }
-  if (request.length > 400000) {p.draft=a.text;return finishAgent(a,"Проект слишком большой для выбранного режима. Выполненные правки и задание сохранены.");}
+  if(!reserveRequest(a,request,a.format.budget))return;
   a.calls++;
   a.phase = retry ? "Повтор в совместимом формате" : a.calls === 1 ? "Агент проектирует решение" : "Агент продолжает работу";
   a.id = ++requestId;
@@ -1948,11 +2000,24 @@ function ask(text) {
       }
     } else body.append(node("p","Для командной работы добавь отдельное подключение в настройках."));
   }
-  const requestLimit=role==="Ревьюер"?null:select("Максимум запросов на задачу",["5","8","12"],String(MAX_AGENT_REQUESTS));
+  const requestLimit=role==="Ревьюер"?null:select("Максимум запросов на задачу",["1","3","5","8","12"],String(MAX_AGENT_REQUESTS));
   const launchCheck=node("input");launchCheck.type="checkbox";
   if(role==="Разработчик"){const row=node("label",null,"pick");row.append(launchCheck,node("span","Пробный запуск точки входа до 8 с (без сети)"));body.append(row);}
-  const outputLimit=select("Лимит ответа на запрос (токены)",["4096","8192","16384"],String(DEFAULT_OUTPUT_TOKENS));
-  body.append(node("p","Чем выше лимиты, тем больше возможный расход токенов. Сервер может ограничить ответ дополнительно."));
+  const outputLimit=select("Лимит ответа на запрос (токены)",["1024","2048","4096","8192","16384"],String(DEFAULT_OUTPUT_TOKENS));
+  const usageLimit=select("Остановить после токенов по данным API",["16000","32000","64000","128000"],String(DEFAULT_USAGE_LIMIT));
+  const contextLimit=select("Максимум отправленного контекста на задачу (КиБ)",["64","192","384","768"],String(DEFAULT_CONTEXT_KIB));
+  const estimate=node("div",null,"taskConsent");
+  const showEstimate=()=>{
+    const calls=requestLimit?Number(requestLimit.value):limit;
+    const max=Number(outputLimit.value);
+    estimate.replaceChildren(node("strong","До "+calls+" API-запросов"),
+      node("span","Запрошенный максимум ответа суммарно: "+(calls*max)+" токенов"),
+      node("span","Файлы сейчас: "+(byteSize(JSON.stringify(visibleFiles()))/1024).toFixed(1)+" КиБ. Контекст будет отправляться повторно."),
+      node("span","Порог usage: "+usageLimit.value+" токенов. Это остановка после получения данных API, а не гарантия списания у провайдера."));
+  };
+  for(const el of [requestLimit,outputLimit,usageLimit,contextLimit])if(el)el.addEventListener("change",showEstimate);
+  showEstimate();body.append(estimate);
+  body.append(node("p","Лимиты включают рецензентов и форматы повторных запросов. Если сервер отклоняет лимит ответа, запрос без лимита не отправляется. Баланс продавца и токены API могут быть разными единицами."));
   body.append(node("p","Сервер получит задачу, разрешённые файлы" + (p.excluded?.length ? "" : ", последние сообщения") + " и вывод проверок. Провайдер может списать токены. Не включай секреты в проект."));
   if (count) {
     const disclosure = node("details");
@@ -1975,7 +2040,9 @@ function ask(text) {
       excluded:new Set(p.excluded || []),history:p.excluded?.length ? [] : p.history.filter(x=>x.who==="user"||x.who==="agent").slice(-4).map(x=>({who:x.who,text:x.text.slice(0,1200)})),
       team:reviewChoices.filter(x=>x.toggle.checked).map(({peer})=>({...peer,secret:profileSecret(peer)})),
       discussion:[],reviewed:false,failedResult:null,failedCommands:new Map(),verifiedRevision:-1,launchCheck:launchCheck.checked,launchRevision:-1,
-      touched:new Set(),backedUp:false,formatRetries:0,stall:0,apiRetries:0,lastResult:null,usage:{completion:0,reasoning:0}
+      touched:new Set(),backedUp:false,formatRetries:0,stall:0,apiRetries:0,lastResult:null,
+      usage:newUsage(),usageLimit:Number(usageLimit.value)||DEFAULT_USAGE_LIMIT,
+      contextBytesLimit:(Number(contextLimit.value)||DEFAULT_CONTEXT_KIB)*1024,sentBytes:0,requestedOutput:0,inflightOutput:0,accountedId:null
     };
     agent = a;
     waiting = true;
@@ -1991,9 +2058,9 @@ async function answer(id, ok, text, status = 0, hint = "", meta = {}) {
   if (probeHandler?.id === id) { probeHandler.finish(ok,text,status,hint); return; }
   const a = agent;
   if (!a || id !== a.id || !waiting || p !== a.project || revision !== a.revision) return;
+  if(!accountUsage(a,meta))return;
   if(a.callKind==="review"){
     if(ok){
-      for(const key of ["completion","reasoning"]){const n=Number(meta?.[key]);if(Number.isSafeInteger(n)&&n>=0&&n<=10000000)a.usage[key]+=n;}
       let opinion=String(text).slice(0,6000);
       try{opinion=parseAgentResponse(text).message||opinion;}catch{}
       a.discussion.push({agent:a.reviewer,opinion,partial:hint==="truncated"});
@@ -2002,17 +2069,15 @@ async function answer(id, ok, text, status = 0, hint = "", meta = {}) {
     return requestConsultation(a);
   }
   if (!ok) {
+    if(hint==="omit_tokens"){p.draft=a.text;return finishAgent(a,"Сервер отклонил лимит ответа. Запрос без ограничения запрещён. Новых запросов нет. Задание сохранено.");}
     const alt=compatibleHint(status,hint)&&nextApiFormat(a.format,hint);
     if (a.preference === "auto" && alt && a.apiRetries<2 && a.calls<a.limit) {
       a.apiRetries++;
       a.format=alt;
-      entry("Сервер отклонил параметр запроса. Пробую совместимый формат."+(alt.tokens==="none"?" Лимит ответа теперь определяет сервер.":""),"activity",text);
+      entry("Сервер отклонил параметр запроса. Пробую совместимый формат.","activity",text);
       return requestAgent(a,a.feedback,true);
     }
     return failAgent(a,text,status);
-  }
-  for(const key of ["completion","reasoning"]){
-    const value=Number(meta?.[key]);if(Number.isSafeInteger(value)&&value>=0&&value<=10000000)a.usage[key]+=value;
   }
   let result, recovered=false, parseError="";
   try {
@@ -2140,12 +2205,14 @@ function requestConsultation(a){
   const context={task:a.text,files:jobVisible(a),lastTest:a.lastResult,discussion:a.discussion};
   const compact=peer.apiFormat==="compact"||peer.compat?.compact===true;
   const payload={model:peer.model,messages:compact?[{role:"user",content:system+"\nДанные:\n"+JSON.stringify(context)}]:[{role:"system",content:system},{role:"user",content:JSON.stringify(context)}]};
-  const field=peer.compat?.tokens||"max_tokens";
-  if(field!=="none")payload[field]=Math.min(4096,a.format.budget);
-  if(JSON.stringify(payload).length>400000){entry("Ревью пропущено: слишком большой контекст.","activity");return requestConsultation(a);}
+  const field=peer.compat?.tokens==="max_completion_tokens"?"max_completion_tokens":"max_tokens";
+  const maxOutput=Math.min(4096,a.format.budget);
+  payload[field]=maxOutput;
+  const request=JSON.stringify(payload);
+  if(!reserveRequest(a,request,maxOutput))return;
   a.calls++;a.callKind="review";a.reviewer=peer.name||peer.model;a.id=++requestId;
   a.phase="Совещание · "+a.reviewer;renderChat();
-  try{Slate.ask(a.id,peer.base,peer.secret,JSON.stringify(payload));}catch{entry("Не удалось вызвать рецензента "+a.reviewer,"activity");requestConsultation(a);}
+  try{Slate.ask(a.id,peer.base,peer.secret,request);}catch{entry("Не удалось вызвать рецензента "+a.reviewer,"activity");requestConsultation(a);}
 }
 
 function cancelAgent() {
@@ -2158,7 +2225,7 @@ function cancelAgent() {
   if (mode === "agent") halt();
   cm.setOption("readOnly", !p.active);
   $("run").disabled = !p.active;
-  entry("Агент остановлен. Уже сохранённые файлы остались в проекте.","summary");
+  entry("Агент остановлен. Уже сохранённые файлы остались в проекте.\n"+usageSummary(a)+"\nЗапрос в момент отмены мог быть тарифицирован провайдером.","summary");
   refresh();
 }
 $("send").onclick = () => waiting ? cancelAgent() : ask($("question").value);
