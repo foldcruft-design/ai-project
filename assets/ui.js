@@ -109,6 +109,7 @@ function modal(title) {
   sheet.querySelector('h2').textContent = title;
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
+  body.scrollTop = 0;
 }
 function btn(text, fn, symbol, cls = 'item', parent = body) {
   const b = node('button', null, cls);

@@ -72,8 +72,8 @@ public final class MainActivity extends Activity {
         ui.addJavascriptInterface(new Host(),"Slate");
         ui.loadUrl(ORIGIN+"index.html");
     }
-    private void reply(int id,boolean ok,String text) {
-        ui.post(()->{if(!isDestroyed())ui.evaluateJavascript("answer("+id+","+ok+","+JSONObject.quote(text)+")",null);});
+    private void reply(int id,boolean ok,String text,int status,String hint) {
+        ui.post(()->{if(!isDestroyed())ui.evaluateJavascript("answer("+id+","+ok+","+JSONObject.quote(text)+","+status+","+JSONObject.quote(hint)+")",null);});
     }
     private void toast(String text){runOnUiThread(()->Toast.makeText(this,text,Toast.LENGTH_LONG).show());}
     private static String read(InputStream input,int limit) throws IOException {
@@ -109,6 +109,56 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void ask(int id,String base,String token,String request){
             requestApi(id,base,token,request);
         }
+        private String field(JSONObject obj,String name) {
+            Object value=obj==null?null:obj.opt(name);
+            return value instanceof String || value instanceof Number ? String.valueOf(value) : "";
+        }
+        private void diagnose(int id,int http,JSONObject result,String plain,String token,boolean catalog){
+            JSONObject error=result==null?null:result.optJSONObject("error");
+            JSONObject info=error==null?result:error;
+            String code=field(info,"code"), type=field(info,"type"), param=field(info,"param");
+            String message=field(info,"message");
+            if(message.isEmpty())message=field(info,"detail");
+            if(message.isEmpty())message=field(info,"error");
+            if(message.isEmpty()&&error!=null)message=field(result,"message");
+            // FastAPI-style validation arrays: keep only the first short description and its field.
+            if(message.isEmpty()&&info!=null){
+                JSONArray validation=info.optJSONArray("detail");
+                JSONObject first=validation==null?null:validation.optJSONObject(0);
+                if(first!=null){
+                    message=field(first,"msg");
+                    if(type.isEmpty())type=field(first,"type");
+                    JSONArray loc=first.optJSONArray("loc");
+                    if(param.isEmpty()&&loc!=null){
+                        StringBuilder path=new StringBuilder();
+                        for(int i=0;i<Math.min(loc.length(),6);i++){
+                            String part=loc.optString(i);
+                            if(part.matches("[A-Za-z0-9_-]{1,60}")){if(path.length()>0)path.append(".");path.append(part);}
+                        }
+                        param=path.toString();
+                    }
+                }
+            }
+            if(message.isEmpty()&&plain!=null&&plain.length()<=1000&&!plain.trim().startsWith("<")&&!plain.trim().startsWith("{"))message=plain;
+            if(code.isEmpty())code=type;
+            // Some gateways send error objects with status 200.
+            int status=http;
+            if(http>=200 && http<300){
+                status=0;
+                for(String candidate:new String[]{code,field(info,"status"),field(result,"status")}){
+                    try{int n=Integer.parseInt(candidate);if(n>=400&&n<=599){status=n;break;}}catch(NumberFormatException ignored){}
+                }
+                if(status==0 && (code.equals("invalid_request_error")||code.equals("invalid_request")))status=400;
+            }
+            String hint=ApiEndpoint.formatHint(status,code+" "+type,param,message);
+            String detail=ApiEndpoint.error(status);
+            String safeCode=ApiEndpoint.safeDiagnostic(code,token), safeParam=ApiEndpoint.safeDiagnostic(param,token);
+            String safeMessage=ApiEndpoint.safeDiagnostic(message,token);
+            if(!safeCode.isEmpty()&&!safeCode.equals(String.valueOf(status)))detail+=" · "+safeCode;
+            if(!safeParam.isEmpty())detail+=" · параметр "+safeParam;
+            if(!safeMessage.isEmpty())detail+="\nСервер: "+safeMessage;
+            deliver(id,false,detail,catalog,status,catalog?"":hint);
+        }
         private void requestApi(int id,String base,String token,String request){
             new Thread(()->{
                 HttpsURLConnection client=null;
@@ -119,21 +169,34 @@ public final class MainActivity extends Activity {
                     client=(HttpsURLConnection)new URL(endpoint).openConnection();
                     calls.put(id,client);
                     client.setConnectTimeout(15000);
-                    client.setReadTimeout(120000);
+                    client.setReadTimeout(180000);
                     client.setInstanceFollowRedirects(false);
                     if(!token.isEmpty())client.setRequestProperty("Authorization","Bearer "+token);
                     client.setRequestProperty("Accept","application/json");
                     if(!catalog){
+                        byte[] payload=request.getBytes("UTF-8");
                         client.setRequestMethod("POST");
                         client.setRequestProperty("Content-Type","application/json; charset=UTF-8");
                         client.setDoOutput(true);
-                        try(OutputStream out=client.getOutputStream()){out.write(request.getBytes("UTF-8"));}
+                        client.setFixedLengthStreamingMode(payload.length);
+                        try(OutputStream out=client.getOutputStream()){out.write(payload);}
                     }
                     int status=client.getResponseCode();
-                    if(status!=200)throw new IOException(ApiEndpoint.error(status));
+                    if(status<200||status>=300){
+                        JSONObject error=null;
+                        String plain="";
+                        InputStream errors=client.getErrorStream();
+                        if(errors!=null)try{plain=read(errors,32768);error=new JSONObject(plain);}catch(Exception ignored){}
+                        diagnose(id,status,error,plain,token,catalog);
+                        return;
+                    }
                     JSONObject result;
                     try{result=new JSONObject(read(client.getInputStream(),2097152));}
                     catch(JSONException e){throw new IOException("Сервер вернул не JSON. Проверь Base URL API, а не адрес входа в чат");}
+                    if(result.has("error")&&!result.isNull("error")&&!Boolean.FALSE.equals(result.opt("error"))&&!"".equals(result.opt("error"))){
+                        diagnose(id,status,result,"",token,catalog);
+                        return;
+                    }
                     String response;
                     if(catalog){
                         JSONArray data=result.optJSONArray("data");
@@ -150,31 +213,48 @@ public final class MainActivity extends Activity {
                         }
                         response=list.toString();
                     }else{
-                        JSONObject message=result.getJSONArray("choices").getJSONObject(0).getJSONObject("message");
-                        Object content=message.opt("content");
+                        JSONArray choices=result.optJSONArray("choices");
+                        JSONObject choice=choices==null?null:choices.optJSONObject(0);
+                        if(choice==null)throw new IOException("В ответе API нет choices. Проверь совместимость с Chat Completions");
+                        String reason=field(choice,"finish_reason");
+                        if("content_filter".equals(reason)||"safety".equals(reason))throw new IOException("Сервер остановил ответ из-за ограничения содержимого");
+                        JSONObject message=choice.optJSONObject("message");
+                        Object content=message==null?null:message.opt("content");
                         if(content instanceof JSONArray){
                             StringBuilder combined=new StringBuilder();JSONArray parts=(JSONArray)content;
-                            for(int i=0;i<parts.length();i++){JSONObject part=parts.optJSONObject(i);if(part!=null)combined.append(part.optString("text",""));}
+                            for(int i=0;i<parts.length();i++){
+                                Object part=parts.opt(i);
+                                if(part instanceof String)combined.append(part);
+                                else if(part instanceof JSONObject){
+                                    Object value=((JSONObject)part).opt("text");
+                                    if(value instanceof String)combined.append(value);
+                                    else if(value instanceof JSONObject)combined.append(field((JSONObject)value,"value"));
+                                }
+                            }
                             response=combined.toString();
-                        }else response=message.optString("content","");
-                        if(response.isEmpty()||"null".equals(response))throw new IOException("Пустой ответ. Выбери модель с текстовым выводом");
+                        }else if(content instanceof String)response=(String)content;
+                        else response=field(choice,"text");
+                        if(response.trim().isEmpty()||"null".equals(response.trim())){
+                            if("length".equals(reason))throw new IOException("Исчерпан лимит генерации до текстового ответа. Уменьши задачу или выбери другую модель");
+                            if(message!=null&&!field(message,"refusal").isEmpty())throw new IOException("Модель отказалась отвечать");
+                            throw new IOException("API вернул пустой текст. Выбери модель с текстовым выводом");
+                        }
                     }
-                    if(!canceled.contains(id))deliver(id,true,response,catalog);
+                    deliver(id,true,response,catalog,status,"");
                 }catch(Exception e){
                     String detail=e instanceof java.net.SocketTimeoutException?"Сервер не ответил вовремя":
                         e instanceof java.net.UnknownHostException?"Не найден сервер. Проверь адрес и интернет":
                         e instanceof javax.net.ssl.SSLException?"Ошибка TLS. Проверь HTTPS и сертификат сервера":
                         e instanceof IllegalArgumentException?String.valueOf(e.getMessage()):e instanceof IOException&&e.getClass()==IOException.class?String.valueOf(e.getMessage()):"Не удалось соединиться с API";
-                    // Only local diagnostics; never return a raw server error body or URL.
-                    if(!token.isEmpty())detail=detail.replace(token,"[ключ]");
-                    if(!canceled.contains(id))deliver(id,false,detail,catalog);
+                    deliver(id,false,ApiEndpoint.safeDiagnostic(detail,token),catalog,0,"");
                 }
                 finally{if(client!=null)client.disconnect();calls.remove(id);canceled.remove(id);}
             }).start();
         }
-        private void deliver(int id,boolean ok,String text,boolean catalog){
+        private void deliver(int id,boolean ok,String text,boolean catalog,int status,String hint){
+            if(canceled.contains(id))return;
             if(catalog)ui.post(()->{if(!isDestroyed())ui.evaluateJavascript("catalogAnswer("+id+","+ok+","+JSONObject.quote(text)+")",null);});
-            else reply(id,ok,text);
+            else reply(id,ok,text,status,hint);
         }
         @JavascriptInterface public void copy(String text){
             runOnUiThread(()->{

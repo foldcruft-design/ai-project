@@ -1100,3 +1100,24 @@ body.warm .CodeMirror {
 .taskConsent small,.taskConsent span {color:var(--dim);}
 .taskConsent strong {font-size:15px;}
 @media (max-width:350px) {#agentMode small {font-size:9px;} #agentMode {gap:5px;} }
+
+/* Dialogs remain inside the available viewport, even with a keyboard. */
+#sheet[open] {
+  display:flex;
+  flex-direction:column;
+  max-height: min(91dvh, 100%);
+  overflow:hidden;
+  padding: 8px 4px 12px;
+}
+#sheet > .bar {
+  flex:0 0 auto;
+  padding-block: 4px 8px;
+  min-height:48px;
+}
+#sheet > #body {
+  min-height:0;
+  overflow:auto;
+  overscroll-behavior:contain;
+  padding-bottom:12px;
+}
+.apiResult {white-space:pre-wrap; overflow-wrap:anywhere;}

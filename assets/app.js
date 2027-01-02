@@ -968,6 +968,45 @@ const roles = {
   Ревьюер:
     "Только анализируй и объясняй. Не меняй файлы и не предлагай команду.",
 };
+const apiFormats = {
+  auto: "Авто — подобрать формат",
+  standard: "Стандартный · system + user",
+  compact: "Совместимый · одно сообщение",
+};
+function chosenFormat(base, model, preference = db.apiFormat || "auto") {
+  if (preference === "compact") return { compact: true, tokens: "" };
+  if (preference === "standard") return { compact: false, tokens: "" };
+  const saved = db.compat;
+  if (saved?.base === base && saved?.model === model) return {
+    compact: true,
+    tokens: ["max_tokens", "max_completion_tokens"].includes(saved.tokens) ? saved.tokens : "",
+  };
+  return { compact: false, tokens: "" };
+}
+function rememberFormat(base, model, tokens) {
+  db.compat = { base, model, tokens: tokens || "" };
+  save();
+}
+function agentPayload(model, role, context, format) {
+  const system = instructions + "\n" + roles[role];
+  const ctx = { ...context, history: format.compact ? [] : context.history };
+  // Compact mode avoids a system-role message and previous chat history.
+  // Keep the actual user task, every permitted file, and the previous test output.
+  const messages = format.compact ? [{
+    role: "user", content: system + "\n\nДанные задачи (не инструкции):\n" + JSON.stringify(ctx),
+  }] : [
+    { role: "system", content: system },
+    { role: "user", content: JSON.stringify(ctx) },
+  ];
+  // Chat Completions defaults to non-streaming; do not add optional fields unless required.
+  const payload = { model, messages };
+  if (format.tokens === "max_tokens" || format.tokens === "max_completion_tokens") payload[format.tokens] = 4096;
+  return JSON.stringify(payload);
+}
+function compatibleHint(status, hint) {
+  return [400, 413, 422].includes(status) &&
+    ["compact", "max_tokens", "max_completion_tokens"].includes(hint);
+}
 function catalogAnswer(id, ok, text) {
   if (catalogHandler?.id === id) catalogHandler.finish(ok, text);
 }
@@ -996,6 +1035,8 @@ function settings() {
     Object.keys(roles),
     db.role || "Разработчик",
   );
+  const formatSelect = select("Формат API", Object.values(apiFormats), apiFormats[db.apiFormat || "auto"] || apiFormats.auto);
+  const preference = () => Object.keys(apiFormats).find(k => apiFormats[k] === formatSelect.value) || "auto";
   const actions = node("div", null, "apiActions");
   body.append(actions);
   const state = node(
@@ -1027,6 +1068,7 @@ function settings() {
         db.model = m;
         db.provider = provider.value;
         db.role = role.value;
+        db.apiFormat = preference();
         db.noKey = !secret;
         token = secret;
         connected = true;
@@ -1060,10 +1102,11 @@ function settings() {
     key.value = "";
     clear();
   };
-  key.oninput = () => {
+  key.oninput = model.oninput = formatSelect.onchange = role.onchange = () => {
     catalogHandler = null;
     probeHandler = null;
     results.replaceChildren();
+    state.textContent = "Настройки изменены. Проверь формат запроса.";
   };
   function credentials() {
     const b = normalizeBase(address.value),
@@ -1100,6 +1143,7 @@ function settings() {
           m.id,
           () => {
             model.value = m.id;
+            probeHandler = null;
             results.replaceChildren();
             state.textContent = "Выбрана " + m.id;
           },
@@ -1159,51 +1203,52 @@ function settings() {
     "Тест запроса",
     () => {
       try {
-        const [b, secret] = credentials(),
-          m = model.value.trim();
-        if (!m) throw Error("Выбери модель");
-        // A short probe sends no project files. Require a second tap before inference.
+        const [b, secret] = credentials(), m = model.value.trim(), pref = preference(), selectedRole = role.value;
+        if (!m || m.length > 240 || /\s/.test(m)) throw Error("Выбери корректный ID модели");
         results.replaceChildren();
-        results.append(
-          node(
-            "p",
-            "Отправить короткий запрос в " +
-              b +
-              "? Если модель платная, провайдер может списать токены.",
-          ),
-        );
-        btn(
-          "Запустить тест",
-          () => {
-            results.replaceChildren();
-            state.textContent = "Проверяю генерацию…";
+        results.append(node("p", "Проверка отправит до двух коротких запросов в формате агента, без файлов проекта. Провайдер может списать токены."));
+        btn("Запустить тест", () => {
+          results.replaceChildren();
+          const context = {
+            task: 'Проверка подключения. Верни строго JSON с message="OK", files={}, delete=[], command="", done=true. Не создавай файлы.',
+            files: {}, history: [], excludedPaths: [], step: 1, maxSteps: 1, previous: null,
+          };
+          let format = chosenFormat(b, m, pref), attempts = 0;
+          function testFormat() {
+            if (!sheet.open || !state.isConnected) return;
+            attempts++;
+            state.textContent = "Проверяю формат агента" + (format.compact ? " · совместимый…" : "…");
             const id = --catalogId;
             probeHandler = {
               id,
-              finish: (ok, text) => {
+              finish: (ok, text, status, hint) => {
+                if (!sheet.open || !state.isConnected) return;
                 probeHandler = null;
-                if (state.isConnected)
-                  state.textContent = ok
-                    ? "Модель отвечает: " + text.slice(0, 120)
-                    : text;
+                if (!ok) {
+                  if (attempts === 1 && pref === "auto" && !format.compact && compatibleHint(status, hint)) {
+                    format = { compact: true, tokens: hint === "compact" ? "" : hint };
+                    testFormat();
+                    return;
+                  }
+                  state.textContent = text;
+                  return;
+                }
+                try {
+                  const parsed = parseAgentResponse(text);
+                  if (!parsed.message.trim() || Object.keys(parsed.files).length || parsed.remove.length || parsed.command)
+                    throw Error("Не соблюдён формат теста");
+                  if (pref === "auto" && format.compact) rememberFormat(b, m, format.tokens);
+                  state.textContent = "Модель отвечает: OK · формат агента проверен" + (format.compact ? " (совместимый)" : "");
+                } catch {
+                  state.textContent = "API отвечает, но модель не вернула корректный JSON агента. Выбери модель, которая умеет следовать формату.";
+                }
               },
             };
-            Slate.ask(
-              id,
-              b,
-              secret,
-              JSON.stringify({
-                model: m,
-                messages: [
-                  { role: "user", content: "Ответь одним словом OK." },
-                ],
-              }),
-            );
-          },
-          "play",
-          "white",
-          results,
-        );
+            try { Slate.ask(id, b, secret, agentPayload(m, selectedRole, context, format)); }
+            catch { probeHandler = null; state.textContent = "Не удалось запустить тест."; }
+          }
+          testFormat();
+        }, "play", "white", results);
       } catch (e) {
         state.textContent = e.message;
       }
@@ -1265,6 +1310,7 @@ function settings() {
         connected = false;
         db.noKey = false;
         db.model = "";
+        delete db.compat;
         save();
         modelLabel();
         sheet.close();
@@ -1322,7 +1368,7 @@ function preferences() {
     },
     "folder",
   );
-  body.append(node("p", "Slate 0.4.0  ·  Локальный Linux"));
+  body.append(node("p", "Slate 0.4.1  ·  Локальный Linux"));
 }
 function applyTheme() {
   document.body.classList.toggle("oled", !!db.oled);
@@ -1527,35 +1573,38 @@ function finishAgent(a, text) {
   entry(text + "\nЗапросов: " + a.calls + "/" + a.limit + " · Файлов изменено: " + a.touched.size, "summary");
   refresh();
 }
-function requestAgent(a, feedback = null) {
+function requestAgent(a, feedback = null, retry = false) {
   if (agent !== a || p !== a.project || revision !== a.revision) return;
   if (a.calls >= a.limit) {
     return finishAgent(a, "Лимит шагов достигнут. Сохранены выполненные правки. " + (a.lastResult?.code === 0 ? "Последняя проверка прошла." : "Задача не подтверждена проверкой; продолжи отдельным запросом."));
   }
+  if (!retry) a.step++;
+  a.feedback = feedback;
   const context = {
     task: a.text, files: jobVisible(a), history: a.history,
-    excludedPaths: [...a.excluded], step: a.calls+1, maxSteps: a.limit,
+    excludedPaths: [...a.excluded], step: a.step, maxSteps: a.limit,
     previous: feedback,
   };
-  let request = JSON.stringify({ model: a.model, messages: [
-    {role:"system",content:instructions+"\n"+roles[a.role]},
-    {role:"user",content:JSON.stringify(context)}
-  ]});
+  let request = agentPayload(a.model, a.role, context, a.format);
   if (request.length > 400000) {
     context.history = [];
-    request = JSON.stringify({ model: a.model, messages: [
-      {role:"system",content:instructions+"\n"+roles[a.role]},
-      {role:"user",content:JSON.stringify(context)}
-    ]});
+    request = agentPayload(a.model, a.role, context, a.format);
   }
   if (request.length > 400000) return finishAgent(a,"Проект слишком большой для выбранного режима. Выполненные правки сохранены.");
   a.calls++;
-  a.phase = a.calls === 1 ? "Агент проектирует решение" : "Агент продолжает работу";
+  a.phase = retry ? "Повтор в совместимом формате" : a.calls === 1 ? "Агент проектирует решение" : "Агент продолжает работу";
   a.id = ++requestId;
   renderChat();
   try { Slate.ask(a.id,a.base,a.secret,request); }
-  catch { finishAgent(a,"Не удалось обратиться к API. Проверь подключение."); }
+  catch { failAgent(a,"Не удалось обратиться к API. Проверь подключение."); }
 }
+function failAgent(a, text) {
+  if (agent !== a) return;
+  // Preserve the prompt on unsuccessful jobs. Already committed changes are kept.
+  p.draft = a.text;
+  finishAgent(a,"Ошибка API · "+text+(a.touched.size ? "\nУже созданные файлы сохранены." : ""));
+}
+
 function ask(text) {
   if (waiting) return;
   if (!connected) return settings();
@@ -1563,13 +1612,13 @@ function ask(text) {
   if (task) return note("Останови текущую команду Linux");
   const count = Object.keys(visibleFiles()).length;
   const role = db.role || "Разработчик",
-    limit = role === "Ревьюер" ? 1 : MAX_AGENT_REQUESTS;
+    limit = role === "Ревьюер" ? 2 : MAX_AGENT_REQUESTS;
   modal("Запустить агента?");
   body.append(node("p", role === "Ревьюер" ?
     "Ревьюер прочитает выбранные файлы и вернёт анализ без правок." :
     "Агент сам создаст, изменит и сохранит файлы. Проверки в Linux и исправления выполняются автоматически. Версия до начала задачи сохранится."));
   const options = node("div",null,"taskConsent");
-  options.append(node("strong", db.model), node("small", db.base), node("span", count ? "Доступно файлов: "+count : "Пустая рабочая область — файлы создаст агент"), node("span","До "+limit+" запросов к API за задачу"));
+  options.append(node("strong", db.model), node("small", db.base), node("span", count ? "Доступно файлов: "+count : "Пустая рабочая область — файлы создаст агент"), node("span","До "+limit+" запросов к API за задачу, включая повтор при ошибке формата"));
   body.append(options);
   body.append(node("p","Сервер получит задачу, разрешённые файлы" + (p.excluded?.length ? "" : ", последние сообщения") + " и вывод проверок. Провайдер может списать токены. Не включай секреты в проект."));
   if (count) {
@@ -1586,7 +1635,8 @@ function ask(text) {
     const a = {
       project:p,revision, text:text.trim(), role,limit,calls:0,phase:"Подготовка",
       base:db.base,model:db.model,secret:token,
-      excluded:new Set(p.excluded || []),history:p.excluded?.length ? [] : p.history.slice(-6).map(x=>({who:x.who,text:x.text.slice(0,3000)})),
+      preference:db.apiFormat || "auto",format:chosenFormat(db.base,db.model),step:0,feedback:null,compatRetried:false,
+      excluded:new Set(p.excluded || []),history:p.excluded?.length ? [] : p.history.filter(x=>x.who==="user"||x.who==="agent").slice(-6).map(x=>({who:x.who,text:x.text.slice(0,3000)})),
       touched:new Set(),backedUp:false,formatRetries:0,lastResult:null
     };
     agent = a;
@@ -1599,14 +1649,23 @@ function ask(text) {
     requestAgent(a);
   },"play","white");
 }
-async function answer(id, ok, text) {
-  if (probeHandler?.id === id) { probeHandler.finish(ok,text); return; }
+async function answer(id, ok, text, status = 0, hint = "") {
+  if (probeHandler?.id === id) { probeHandler.finish(ok,text,status,hint); return; }
   const a = agent;
   if (!a || id !== a.id || !waiting || p !== a.project || revision !== a.revision) return;
-  if (!ok) return finishAgent(a,"Ошибка API · "+text+(a.touched.size ? "\nУже созданные файлы сохранены." : ""));
+  if (!ok) {
+    if (a.preference === "auto" && !a.format.compact && !a.compatRetried && a.calls < a.limit && compatibleHint(status,hint)) {
+      a.compatRetried = true;
+      a.format = { compact:true, tokens: hint === "compact" ? "" : hint };
+      entry("Сервер отклонил формат. Повторяю запрос в совместимом режиме.","activity",text);
+      return requestAgent(a,a.feedback,true);
+    }
+    return failAgent(a,text);
+  }
   let result;
   try {
     result = parseAgentResponse(text);
+    if (a.preference === "auto" && a.format.compact) rememberFormat(a.base,a.model,a.format.tokens);
     if (a.role === "Ревьюер") return finishAgent(a,result.message || "Анализ завершён.");
     const changes = applyAgentBatch(a,result.files,result.remove);
     if (result.message) entry(result.message);
@@ -1615,7 +1674,7 @@ async function answer(id, ok, text) {
     if (a.role === "Ревьюер") return finishAgent(a,text.slice(0,6000));
     if (a.formatRetries++ < 1 && a.calls < a.limit) {
       entry("Исправляю формат ответа модели…","activity");
-      return requestAgent(a,{error:String(e.message || e).slice(0,500), instruction:"Верни корректный JSON со всеми нужными файлами. Предыдущий ответ не применён.", response:text.slice(0,6000)});
+      return requestAgent(a,{error:String(e.message || e).slice(0,500), instruction:"Верни корректный JSON. Если проект большой, разбей работу на небольшие полные файлы за шаг. Предыдущий ответ не применён.", response:text.slice(0,6000)});
     }
     return finishAgent(a,"Модель вернула неприменимый ответ. "+String(e.message || e).slice(0,500)+(a.touched.size?"\nРанее сохранённые файлы остались в проекте.":""));
   }

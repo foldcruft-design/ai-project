@@ -20,5 +20,5 @@ key=${DEBUG_KEYSTORE:-build/debug.jks}
 if [[ ! -f $key ]]; then
  keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias debug -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Slate Debug"
 fi
-apksigner sign --ks "$key" --ks-pass pass:android --out build/Slate-0.4.0.apk build/aligned.apk
-apksigner verify --verbose build/Slate-0.4.0.apk
+apksigner sign --ks "$key" --ks-pass pass:android --out build/Slate-0.4.1.apk build/aligned.apk
+apksigner verify --verbose build/Slate-0.4.1.apk
